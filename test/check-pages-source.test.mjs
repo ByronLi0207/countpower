@@ -10,7 +10,7 @@ function fixture(t) {
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const write = (file, content) => writeFileSync(join(repo, file), content);
   const git = (...args) => execFileSync("git", [
-    "-c", "user.name=ByronLi0207", "-c", "user.email=noreply@example.com", "-c", "commit.gpgsign=false", ...args,
+    "-c", "user.name={{AUTHOR}}", "-c", "user.email=noreply@example.com", "-c", "commit.gpgsign=false", ...args,
   ], { cwd: repo });
   const commit = (message) => {
     git("add", "--all");

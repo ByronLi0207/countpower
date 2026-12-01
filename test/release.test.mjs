@@ -28,9 +28,9 @@ function fixture(t) {
     ...process.env,
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "ByronLi0207",
+    GIT_AUTHOR_NAME: "{{AUTHOR}}",
     GIT_AUTHOR_EMAIL: placeholderEmail,
-    GIT_COMMITTER_NAME: "ByronLi0207",
+    GIT_COMMITTER_NAME: "{{AUTHOR}}",
     GIT_COMMITTER_EMAIL: placeholderEmail,
   };
   const git = (...args) => execFileSync("git", args, { cwd, env });
@@ -79,7 +79,7 @@ test("the release scan accepts reserved and public noreply identities", (t) => {
   const repo = fixture(t);
   repo.env.GIT_AUTHOR_EMAIL = publicEmail;
   writePublicationMetadata(repo);
-  repo.write("CONTRIBUTING.md", "Replace ByronLi0207 and ByronLi0207 before publishing.\n");
+  repo.write("CONTRIBUTING.md", "Replace {{AUTHOR}} and {{GITHUB_USER}} before publishing.\n");
   repo.commit("Document the publication placeholders");
   for (const args of [[], ["--publication"]]) {
     const result = repo.scan(...args);
@@ -217,13 +217,13 @@ test("the release scan checks staged contents separately from the worktree", (t)
 
 test("publication mode blocks active author and repository owner placeholders", (t) => {
   const repo = fixture(t);
-  const repository = ["https://github.com/", "ByronLi0207", "/countpower"].join("");
+  const repository = ["https://github.com/", "{{GITHUB_USER}}", "/countpower"].join("");
   repo.write("README.md", `# CountPower\n\n[Repository](${repository})\n\n## Cite\n\n` +
-    "`ByronLi0207. (2026). CountPower [Computer software].`\n");
-  repo.write("LICENSE", "MIT License\n\nCopyright (c) 2026 ByronLi0207\n");
-  repo.write("CITATION.cff", `authors:\n  - family-names: "ByronLi0207"\nrepository-code: "${repository}"\n`);
+    "`{{AUTHOR}}. (2026). CountPower [Computer software].`\n");
+  repo.write("LICENSE", "MIT License\n\nCopyright (c) 2026 {{AUTHOR}}\n");
+  repo.write("CITATION.cff", `authors:\n  - family-names: "{{AUTHOR}}"\nrepository-code: "${repository}"\n`);
   repo.write("package.json", JSON.stringify({ repository: { url: repository } }));
-  repo.write("CONTRIBUTING.md", "Replace ByronLi0207 and ByronLi0207 before publishing.\n");
+  repo.write("CONTRIBUTING.md", "Replace {{AUTHOR}} and {{GITHUB_USER}} before publishing.\n");
   repo.commit("Add publication fields");
 
   const normal = repo.scan();
