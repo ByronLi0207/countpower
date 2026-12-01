@@ -1,0 +1,17 @@
+{
+  "name": "countpower",
+  "version": "0.1.0",
+  "description": "Exact one-sided sample-size and power planning for binary counts",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "demo": "node examples/finite-lot.js",
+    "serve": "node scripts/serve.js",
+    "test": "node --test",
+    "check:release": "node scripts/check-release.js"
+  }
+}
