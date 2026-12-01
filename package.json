@@ -1,6 +1,6 @@
 {
   "name": "countpower",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Exact one-sided sample-size and power planning for binary counts",
   "private": true,
   "type": "module",

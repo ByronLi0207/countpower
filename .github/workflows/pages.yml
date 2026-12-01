@@ -26,9 +26,15 @@ jobs:
           package-manager-cache: false
       - name: Check publication readiness
         run: npm run check:release -- --publication
+      - name: Verify and extract the tagged site source
+        shell: bash
+        run: |
+          node scripts/check-pages-source.js
+          mkdir pages-site
+          git archive --format=tar HEAD:site | tar -xf - -C pages-site
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
-          path: site
+          path: pages-site
 
   deploy:
     needs: package
