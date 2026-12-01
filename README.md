@@ -1,6 +1,6 @@
 # CountPower
 
-CountPower is a browser calculator for exact one-sided power and minimum sample size with binomial and finite-population counts.
+CountPower plans exact, fixed-sample, one-sided tests for binomial and finite-population counts. It finds the first sample size that meets the power target within the configured search, up to 500 draws.
 
 [Run the calculator locally](#run-the-calculator-locally) · [Run the tests](#verify-a-local-copy) · [View the worked CSV](docs/inspection-example.csv)
 
@@ -14,11 +14,13 @@ Use Node.js 22 or newer. If you are on GitHub, use the repository's **Code** men
 npm run serve
 ```
 
-Open `http://127.0.0.1:4173/` to load the default design. If port 4173 is busy, run `npm run serve -- 0` and open the URL printed by the server. The local server and command-line examples work from an extracted ZIP. The [release checks](CONTRIBUTING.md) require Git and a checkout with history.
+Open the URL printed by the server, `http://127.0.0.1:4173/` by default, to load the same inspection preset that `npm run demo` prints in the terminal. If port 4173 is busy, use `npm run serve -- 0`. The local server and command-line examples work from an extracted ZIP. The release checks require Git and a checkout with history. [Contributing and release checks](CONTRIBUTING.md)
 
-For static hosting, serve the `site/` directory over HTTP or HTTPS. Use a browser with module workers, BigInt, `ResizeObserver`, `Array.prototype.at`, `Object.hasOwn`, `String.prototype.matchAll`, and local file reading. The calculator shows a startup message if initialization fails. The Playwright suite checks Chromium 159.0.8154.6, Firefox 159.0, and WebKit 27.2. Node.js runs the local server, CLI, and tests.
+For static hosting, serve the `site/` directory over HTTP or HTTPS. Use a browser with module workers, BigInt, `ResizeObserver`, `Array.prototype.at`, `Object.hasOwn`, `String.prototype.matchAll`, `Blob.arrayBuffer()`, and `TextDecoder`. The calculator shows a startup message if initialization fails. Node.js runs the local server, CLI, and tests.
 
-![The CountPower results, power curve, and selected audit row for the finite-lot example. At 47 draws, reject at 8 or more, with 4.19% attained alpha and 81.2% power.](docs/countpower.png)
+![Finite-lot design inputs beside the CountPower result and power curve, with the 47-draw audit row selected. Reject at 8 or more, with 4.19% attained alpha and 81.2% power.](docs/countpower.png)
+
+[View the audit screenshot at a larger scale](docs/inspection-audit.png)
 
 ## Verify a local copy
 
@@ -59,7 +61,7 @@ Fix the sample size before observing any outcomes. If the planned size changes b
 
 In the browser, select a model and direction, enter the null boundary and point alternative, then choose **Calculate design**. Use **View in audit** to focus the selected row, whether it is the first to meet the target or the highest-power row when the target is out of reach. **Download CSV** exports the full search with the selected design, inclusive rejection rules, probabilities, and target decisions.
 
-To regenerate the worked audit byte for byte, run `node examples/finite-lot.js --csv`. The browser and CLI use the same serializer. Each row records `engine_version` and `csv_schema_version`. For example, engine version `0.2.0` corresponds to source tag `v0.2.0`.
+To regenerate the worked audit byte for byte, run `node examples/finite-lot.js --csv`. The browser and CLI use the same serializer. Each row records `engine_version` and `csv_schema_version`. Engine version `0.2.1` corresponds to source tag `v0.2.1`.
 
 ### Replay a custom design
 
@@ -94,7 +96,7 @@ For each sample size, CountPower chooses the most inclusive one-sided count tail
 
 For example, a binomial test with a null probability of 0.05, an alternative of 0.20, and alpha of 0.025 has 81.79% power at 33 draws and 70.04% at 34. The minimum rejection count changes from 5 to 6. See the [calculation method and reference distributions](docs/method.md).
 
-`npm test` checks both models and directions against reference values generated independently with base R. Analytic cases test equality at the significance and power cutoffs. `npm run test:browser` runs the desktop and phone suites in Chromium and smoke tests in Firefox and WebKit. See the [test and contribution instructions](CONTRIBUTING.md).
+`npm test` checks both models and directions against reference values generated independently with base R. Analytic cases test equality at the significance and power cutoffs. `npm run test:browser` runs desktop and phone-emulation tests in headless Chromium 159.0.8154.6 and smoke tests in Firefox 159.0 and WebKit 27.2. [Test and contribution instructions](CONTRIBUTING.md)
 
 ## Scope and limitations
 
@@ -117,7 +119,7 @@ The linked capability descriptions were checked on December 1, 2026.
 
 ## Cite
 
-`{{AUTHOR}}. (2026). CountPower (version 0.2.0) [Computer software].`
+`{{AUTHOR}}. (2026). CountPower (version 0.2.1) [Computer software].`
 
 Citation metadata is provided in [CITATION.cff](CITATION.cff). Code and examples are available under the [MIT License](LICENSE).
 

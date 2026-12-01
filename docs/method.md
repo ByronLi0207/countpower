@@ -62,19 +62,47 @@ analytic cases exercise exact equality and small changes around a boundary.
 
 ## Inspection and CSV export
 
-Assign one label to each item in the lot. Randomly permute the labels with
-equal probability for each ordering and inspect the items corresponding to the
-first 47 labels. At 24 defective items, the chance of missing the lot is
-1 minus 0.812032, or about 18.80%. If an inspection procedure specifies producer
-and consumer risks or a formal lot-release rule, use an acceptance-sampling
-plan that meets those requirements.
+### Inspection handoff
 
-The rejection rule at 47 draws is X >= 8. To reproduce the attained alpha and
-power in base R, use `phyper(7, 12, 108, 47, lower.tail = FALSE)` and
-`phyper(7, 24, 96, 47, lower.tail = FALSE)`, respectively. The upper tail
-excludes 7 and includes 8. At 48 draws the cutoff remains 8 and power is
-83.58%. At 49 draws the cutoff of 8 would exceed the 0.05 alpha bound, so
-the cutoff rises to 9 and power drops to 72.47%.
+- **Sampling.** Label all 120 items, shuffle their labels uniformly, and
+  inspect the first 47 distinct items. Fix the sample size before inspection.
+- **Decision.** Reject the null hypothesis of at most 12 defective items if
+  the sample contains 8 or more defective items.
+- **Risks.** At 12 defective items in the lot, the modeled false-alert
+  probability is 4.19% against the 5% limit. At 24 defective items, the
+  modeled detection probability is 81.20% and the miss probability is 18.80%.
+- **Audit.** Use the row with `sample_size = 47` and `selected_design = true`
+  in the [worked CSV](inspection-example.csv) (line 48, counting the header).
+  It records engine `0.2.1`, corresponding to source tag `v0.2.1`.
+
+For formal lot release, use an acceptance-sampling plan that meets the
+required producer and consumer risks.
+
+### Reproduce the inspection in base R
+
+This scans all 120 candidate sizes and selects the first meeting 80% power.
+The upper tail at `cutoff - 1L` includes the cutoff. A cutoff of `n + 1L`
+represents an empty rejection region.
+
+```r
+audit <- do.call(rbind, lapply(1:120, function(n) {
+  counts <- 0:n
+  null_tail <- phyper(counts - 1L, 12, 108, n, lower.tail = FALSE)
+  cutoff <- min(c(counts[null_tail <= 0.05], n + 1L))
+  data.frame(
+    n = n, cutoff = cutoff,
+    attained_alpha = phyper(cutoff - 1L, 12, 108, n, lower.tail = FALSE),
+    power = phyper(cutoff - 1L, 24, 96, n, lower.tail = FALSE)
+  )
+}))
+first <- audit[which(audit$power >= 0.80)[1L], ]
+print(first, digits = 9, row.names = FALSE)
+```
+
+The selected row has 47 draws, cutoff 8, attained alpha 0.041919, and power
+0.812032. At 48 draws the cutoff remains 8 and power is 83.58%. At 49 draws
+the cutoff of 8 would exceed the 0.05 alpha bound, so the cutoff rises to 9
+and power drops to 72.47%.
 
 At the fixed 47-draw design and cutoff of 8, detection power depends on how
 many defective items are actually in the lot.
@@ -100,7 +128,7 @@ For the 47-item inspection row, the following probabilities are shown to six dec
 | `meets_target`, `first_meeting` | Exact target decision and marker for the first qualifying row. | `true`, `true` |
 | `selected_design` | Marks the row shown in the result card. For an unmet target this is the earliest row with the highest exact power. | `true` |
 | `attained_alpha_rounded_endpoint`, `power_rounded_endpoint` | True if conversion to a JavaScript number rounded a probability strictly between zero and one to either endpoint. On-screen percent formatting is separate. | `false`, `false` |
-| `engine_version`, `csv_schema_version` | Engine version and CSV field-layout version. Engine `0.2.0` identifies source tag `v0.2.0`. Earlier exports without the version columns predate schema 1. | `0.2.0`, `1` |
+| `engine_version`, `csv_schema_version` | Engine version and CSV field-layout version. Engine `0.2.1` identifies source tag `v0.2.1`. Earlier exports without the version columns predate schema 1. | `0.2.1`, `1` |
 | `attained_alpha_comparison` | Exact comparison to the nominal alpha, recorded as `below` or `equal` before conversion to a numeric CSV value. | `below` |
 
 ## Replaying a saved design
@@ -118,7 +146,8 @@ node examples/custom-design.js examples/custom-design.json > output/custom-desig
 node examples/custom-design.js examples/custom-binomial.json > output/binomial-design.csv
 ```
 
-The file is a single JSON object. Unknown and duplicate keys are rejected.
+The file is a single UTF-8 JSON object with an optional leading byte-order
+mark. Unknown and duplicate keys are rejected.
 Each applicable field below is required except `schemaVersion`, which can be
 absent in older files. Integer fields accept integer-valued JSON numbers or
 strings of digits. Fractional values are rejected before rounding. CSV
@@ -160,8 +189,23 @@ maximum sample size 120, the first qualifying size is n = 35. Reject if 12 or
 more invitees respond. At a true response probability of 0.20, the chance of
 rejecting is about 0.034357. At 0.40, it is about 0.804825.
 
-In base R, `pbinom(11, 35, 0.20, lower.tail = FALSE)` and
-`pbinom(11, 35, 0.40, lower.tail = FALSE)` compute the two tails for this cutoff.
+This base R scan recalculates the cutoff for every size from 1 through 120.
+It prints the first row meeting the power target and both selected tails.
+
+```r
+audit <- do.call(rbind, lapply(1:120, function(n) {
+  counts <- 0:n
+  null_tail <- pbinom(counts - 1L, n, 0.20, lower.tail = FALSE)
+  cutoff <- min(c(counts[null_tail <= 0.05], n + 1L))
+  data.frame(
+    n = n, cutoff = cutoff,
+    attained_alpha = pbinom(cutoff - 1L, n, 0.20, lower.tail = FALSE),
+    power = pbinom(cutoff - 1L, n, 0.40, lower.tail = FALSE)
+  )
+}))
+first <- audit[which(audit$power >= 0.80)[1L], ]
+print(first, digits = 9, row.names = FALSE)
+```
 
 [binomial]: https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Binomial.html
 [hypergeometric]: https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Hypergeometric.html

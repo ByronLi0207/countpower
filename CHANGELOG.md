@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- Require Pages site files to match the engine source tag and package the committed site tree.
+- Read an optional UTF-8 BOM consistently in saved designs and omit file paths and input excerpts from CLI syntax errors.
+- Surface the configured search limit and the formal lot-release caution, preserve radio focus without parent-selector support, and extract the power chart renderer.
+- Show the default inputs beside the README preview and add runnable base R scans and an inspection handoff.
+
 ## 0.2.0
 
 - Reject duplicate JSON keys and validate numeric settings before binary rounding.
