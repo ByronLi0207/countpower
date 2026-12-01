@@ -8,42 +8,15 @@ When planning a binary-outcome study or a finite-lot inspection, a single sample
 
 ## Run the calculator locally
 
-Use Node.js 22 or newer. If you are on GitHub, use the repository's **Code** menu to copy its clone URL or download its ZIP. Open a terminal in the cloned or extracted folder, then run:
+Use Node.js 22 or newer. If you are on GitHub, use the repository's **Code** menu to copy its clone URL or download its ZIP. Run either command below from the cloned or extracted project folder.
+
+### Terminal demo
 
 ```sh
-npm run serve
-```
-
-Open the URL printed by the server, `http://127.0.0.1:4173/` by default, to load the same inspection preset that `npm run demo` prints in the terminal. If port 4173 is busy, use `npm run serve -- 0`. The local server and command-line examples work from an extracted ZIP. The release checks require Git and a checkout with history. [Contributing and release checks](CONTRIBUTING.md)
-
-For static hosting, serve the `site/` directory over HTTP or HTTPS. Use a browser with module workers, BigInt, `ResizeObserver`, `Array.prototype.at`, `Object.hasOwn`, `String.prototype.matchAll`, `Blob.arrayBuffer()`, and `TextDecoder`. The calculator shows a startup message if initialization fails. Node.js runs the local server, CLI, and tests.
-
-![Finite-lot design inputs beside the CountPower result and power curve, with the 47-draw audit row selected. Reject at 8 or more, with 4.19% attained alpha and 81.2% power.](docs/countpower.png)
-
-[View the audit screenshot at a larger scale](docs/inspection-audit.png)
-
-## Verify a local copy
-
-With Node.js 22 or newer and Git installed, run these commands from the project root:
-
-```sh
-npm test
 npm run demo
 ```
 
-The unit suite and demo use Node's built-in modules. To run the browser suite, install Playwright and its test browsers first:
-
-```sh
-npm ci
-npm exec -- playwright install --only-shell chromium firefox webkit
-npm run test:browser
-```
-
-Playwright is a browser-test dependency. On a fresh supported Linux machine, add `--with-deps` to the browser installation command to install its system libraries. See [browser setup](CONTRIBUTING.md#browser-tests) and [Firefox on macOS](CONTRIBUTING.md#firefox-on-macos).
-
-## One-command example
-
-From the repository root, run `npm run demo`. In this example you inspect a simple random sample from a lot of 120 items, without replacement. The null hypothesis allows at most 12 defective items in the lot. Plan for 24 defective items as the alternative, a significance level of 0.05, and target power of 0.80. The browser opens with this inspection example loaded. Editing its model, direction, or lot parameters switches the results to generic success counts.
+The demo prints the inspection result to the terminal and exits.
 
 ```text
 Finite-lot inspection: 120 items, null boundary 12 defective, alternative 24 defective
@@ -53,15 +26,33 @@ Reject when the sample contains at least 8 defective items.
 Attained alpha at 12 defects: 0.041919 | Power at 24 defects: 0.812032
 ```
 
+### Browser calculator
+
+```sh
+npm run serve
+```
+
+Open the URL printed by the server, `http://127.0.0.1:4173/` by default, to load the same inspection preset. If port 4173 is busy, use `npm run serve -- 0`.
+
+For static hosting, serve the `site/` directory over HTTP or HTTPS. Use a browser with module workers, BigInt, `ResizeObserver`, `Array.prototype.at`, `Object.hasOwn`, `String.prototype.matchAll`, `Blob.arrayBuffer()`, and `TextDecoder`. The calculator shows a startup message if initialization fails. Node.js runs the local server, CLI, and tests.
+
+![Inspection audit rows 45 through 50. The selected 47-draw row rejects at 8 or more defects. At 49 draws the cutoff rises to 9 and power drops from 83.58% to 72.47%.](docs/countpower.png)
+
+[View the full calculator workspace](docs/calculator-workspace.png) · [View the full inspection audit](docs/inspection-audit.png)
+
+## Finite-lot inspection
+
+In this example you inspect a simple random sample from a lot of 120 items, without replacement. The null hypothesis allows at most 12 defective items in the lot. Plan for 24 defective items as the alternative, a significance level of 0.05, and target power of 0.80. Editing the example's model, direction, or lot parameters in the browser switches the results to generic success counts.
+
 Number the 120 items, shuffle their labels uniformly, and inspect the items corresponding to the first 47 labels. Eight or more defective items trigger rejection. The model gives a 4.19% false-alert chance at 12 defective items and an 81.20% detection chance at 24 defective items, leaving an 18.80% chance of missing a lot with 24 defects. See the [inspection and export notes](docs/method.md#inspection-and-csv-export).
 
 The same test rule illustrates why the audit checks every sample size. Increasing the inspection from 48 to 49 raises the cutoff from 8 to 9, and power at 24 defective items drops from 83.58% to 72.47%.
 
 Fix the sample size before observing any outcomes. If the planned size changes before inspection, use the new audit row to recheck both cutoff and power. Repeatedly applying cutoffs during sampling can raise the overall false-alert rate. For a formal lot-release decision with prescribed producer and consumer risks, use an acceptance-sampling plan that meets those requirements.
 
-In the browser, select a model and direction, enter the null boundary and point alternative, then choose **Calculate design**. Use **View in audit** to focus the selected row, whether it is the first to meet the target or the highest-power row when the target is out of reach. **Download CSV** exports the full search with the selected design, inclusive rejection rules, probabilities, and target decisions.
+In the browser, select a model and direction, enter the null boundary and point alternative, then choose **Calculate design**. Use **View in audit** to focus the selected row, whether it is the first to meet the target or the highest-power row when the target is out of reach. Enter a size in **Jump to sample size** and press Enter to inspect any other candidate. **Download CSV** exports the full search with the selected design, inclusive rejection rules, probabilities, and target decisions.
 
-To regenerate the worked audit byte for byte, run `node examples/finite-lot.js --csv`. The browser and CLI use the same serializer. Each row records `engine_version` and `csv_schema_version`. Engine version `0.2.1` corresponds to source tag `v0.2.1`.
+To regenerate the worked audit byte for byte, run `node examples/finite-lot.js --csv`. The browser and CLI use the same serializer. Each row records `engine_version` and `csv_schema_version`. Engine version `0.2.2` corresponds to source tag `v0.2.2`. [Run the engine directly in Node.js](docs/method.md#run-a-design-directly-in-nodejs)
 
 ### Replay a custom design
 
@@ -96,7 +87,21 @@ For each sample size, CountPower chooses the most inclusive one-sided count tail
 
 For example, a binomial test with a null probability of 0.05, an alternative of 0.20, and alpha of 0.025 has 81.79% power at 33 draws and 70.04% at 34. The minimum rejection count changes from 5 to 6. See the [calculation method and reference distributions](docs/method.md).
 
-`npm test` checks both models and directions against reference values generated independently with base R. Analytic cases test equality at the significance and power cutoffs. `npm run test:browser` runs desktop and phone-emulation tests in headless Chromium 159.0.8154.6 and smoke tests in Firefox 159.0 and WebKit 27.2. [Test and contribution instructions](CONTRIBUTING.md)
+## Verify a local copy
+
+With Node.js 22 or newer and Git installed, run `npm test` from the project root. It checks both models and directions against reference values generated independently with base R and tests equality at the significance and power cutoffs. Release checks require a Git checkout with history. [Contributing and release checks](CONTRIBUTING.md)
+
+### Optional browser tests
+
+To run the browser suite, install the development dependencies and Playwright's test browsers.
+
+```sh
+npm ci
+npm exec -- playwright install --only-shell chromium firefox webkit
+npm run test:browser
+```
+
+The suite runs desktop and phone-emulation tests in headless Chromium 159.0.8154.6 and smoke tests in Firefox 159.0 and WebKit 27.2. On a fresh supported Linux machine, add `--with-deps` to the browser installation command to install its system libraries. [Browser setup](CONTRIBUTING.md#browser-tests) · [Firefox on macOS](CONTRIBUTING.md#firefox-on-macos)
 
 ## Scope and limitations
 
@@ -119,7 +124,7 @@ The linked capability descriptions were checked on December 1, 2026.
 
 ## Cite
 
-`{{AUTHOR}}. (2026). CountPower (version 0.2.1) [Computer software].`
+`{{AUTHOR}}. (2026). CountPower (version 0.2.2) [Computer software].`
 
 Citation metadata is provided in [CITATION.cff](CITATION.cff). Code and examples are available under the [MIT License](LICENSE).
 

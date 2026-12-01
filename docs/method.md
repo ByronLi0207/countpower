@@ -73,7 +73,7 @@ analytic cases exercise exact equality and small changes around a boundary.
   modeled detection probability is 81.20% and the miss probability is 18.80%.
 - **Audit.** Use the row with `sample_size = 47` and `selected_design = true`
   in the [worked CSV](inspection-example.csv) (line 48, counting the header).
-  It records engine `0.2.1`, corresponding to source tag `v0.2.1`.
+  It records engine `0.2.2`, corresponding to source tag `v0.2.2`.
 
 For formal lot release, use an acceptance-sampling plan that meets the
 required producer and consumer risks.
@@ -128,8 +128,55 @@ For the 47-item inspection row, the following probabilities are shown to six dec
 | `meets_target`, `first_meeting` | Exact target decision and marker for the first qualifying row. | `true`, `true` |
 | `selected_design` | Marks the row shown in the result card. For an unmet target this is the earliest row with the highest exact power. | `true` |
 | `attained_alpha_rounded_endpoint`, `power_rounded_endpoint` | True if conversion to a JavaScript number rounded a probability strictly between zero and one to either endpoint. On-screen percent formatting is separate. | `false`, `false` |
-| `engine_version`, `csv_schema_version` | Engine version and CSV field-layout version. Engine `0.2.1` identifies source tag `v0.2.1`. Earlier exports without the version columns predate schema 1. | `0.2.1`, `1` |
+| `engine_version`, `csv_schema_version` | Engine version and CSV field-layout version. Engine `0.2.2` identifies source tag `v0.2.2`. Earlier exports without the version columns predate schema 1. | `0.2.2`, `1` |
 | `attained_alpha_comparison` | Exact comparison to the nominal alpha, recorded as `below` or `equal` before conversion to a numeric CSV value. | `below` |
+
+## Run a design directly in Node.js
+
+From the project root, run this two-size binomial example. Decimal strings
+preserve the intended inputs. Set `includeAlphaComparison: true` when calling
+`analyzeDesign` to supply the exact attained-alpha comparison required by
+`serializeDesignCsv`.
+
+```sh
+mkdir -p output
+node --input-type=module <<'NODE'
+import { writeFileSync } from "node:fs";
+import { analyzeDesign } from "./site/power.js";
+import { serializeDesignCsv } from "./site/design-csv.js";
+
+const settings = {
+  model: "binomial",
+  direction: "greater",
+  nullValue: "0.049999999999",
+  alternativeValue: "0.799999999999",
+  alpha: "0.05",
+  targetPower: "0.80",
+  maxSampleSize: 2,
+};
+
+const design = analyzeDesign(settings, { includeAlphaComparison: true });
+const { firstMeeting, bestPower } = design;
+const selected = firstMeeting ?? bestPower;
+console.log({
+  firstMeeting: firstMeeting?.sampleSize ?? null,
+  bestPower: bestPower.sampleSize,
+  meetsTarget: selected.meetsTarget,
+  attainedAlphaDisplay: selected.achievedAlpha.toFixed(4),
+  powerDisplay: selected.power.toFixed(4),
+});
+
+writeFileSync("output/node-design.csv", serializeDesignCsv(settings, design));
+NODE
+```
+
+Use the row's `meetsTarget` for the exact target decision. `firstMeeting`
+holds the earliest qualifying row or `null`. `bestPower` holds the row
+with the highest exact power, favoring the smaller size on an exact tie.
+In this example `firstMeeting` is `null`, and the best row uses one trial
+with `meetsTarget: false` even though its power displays as `0.8000`.
+Its attained alpha displays as `0.0500`, and the exported
+`attained_alpha_comparison` is `below`.
 
 ## Replaying a saved design
 

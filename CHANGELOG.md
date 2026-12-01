@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+- Give settings file read errors actionable diagnostics without private paths.
+- Add a keyboard-accessible jump to any current audit candidate and remove redundant audit serialization from the page.
+- Put terminal and browser quick starts together, document direct Node analysis and CSV export, and use a more compact preview.
+
 ## 0.2.1
 
 - Require Pages site files to match the engine source tag and package the committed site tree.

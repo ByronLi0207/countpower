@@ -73,7 +73,7 @@ visible content of screenshots before publishing.
 For GitHub Pages, set the Pages source to **GitHub Actions** and run
 **Publish GitHub Pages** on `main`. The workflow checks the full history and
 attribution, then requires the committed `site/` tree to match the Git tag
-named by the exported engine version, such as `v0.2.1`. A documentation-only
+named by the exported engine version, such as `v0.2.2`. A documentation-only
 commit can share the same tag for its site. Run `node scripts/check-pages-source.js`
 to check the match locally. The workflow extracts the committed site tree for
 upload. Verify the deployment URL and add it above the README screenshot.
