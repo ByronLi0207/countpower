@@ -151,8 +151,46 @@ test('does not treat a power that rounds to one as an exact guarantee', () => {
   // Zero successes has probability 10^-24 under H1. Display precision hides that tail.
   assert.equal(rows[1].criticalCount, 1);
   assert.equal(rows[1].power, 1);
+  assert.equal(rows[1].powerRoundedToEndpoint, true);
   assert.equal(rows[1].meetsTarget, false);
   assert.equal(firstMeeting, null);
+});
+
+test('ranks candidates by exact power after their reported power rounds to one', () => {
+  for (const [alternativeValue, maxSampleSize] of [['0.5', 100], ['0.999999999999', 3]]) {
+    const { rows, firstMeeting, bestPower } = analyzeDesign({
+      model: 'binomial',
+      direction: 'greater',
+      nullValue: '0',
+      alternativeValue,
+      alpha: '0.05',
+      targetPower: '1',
+      maxSampleSize,
+    });
+
+    // The rejection cutoff is one, so the exact power is 1 - (1 - p)^n.
+    assert.equal(firstMeeting, null);
+    assert.equal(rows.at(-2).power, 1);
+    assert.equal(rows.at(-1).power, 1);
+    assert.equal(bestPower, rows.at(-1));
+    assert.equal(bestPower.powerRoundedToEndpoint, true);
+  }
+});
+
+test('keeps the earliest sample size on an exact power tie', () => {
+  const { rows, firstMeeting, bestPower } = analyzeDesign({
+    model: 'binomial',
+    direction: 'greater',
+    nullValue: '0',
+    alternativeValue: '1',
+    alpha: '0.05',
+    targetPower: '1',
+    maxSampleSize: 3,
+  });
+
+  assert.equal(firstMeeting, rows[0]);
+  assert.equal(bestPower, rows[0]);
+  assert.equal(bestPower.powerRoundedToEndpoint, undefined);
 });
 
 const validBinomial = {
@@ -171,6 +209,17 @@ const validHypergeometric = {
   alternativeValue: 7,
   populationSize: 20,
 };
+
+test('identifies the offending field when the supplied design is invalid', () => {
+  const invalidFields = [
+    ['alternativeValue', { alternativeValue: '0.10' }],
+    ['alpha', { alpha: '1' }],
+    ['maxSampleSize', { maxSampleSize: '501' }],
+  ];
+  for (const [field, changes] of invalidFields) {
+    assert.throws(() => analyzeDesign({ ...validBinomial, ...changes }), { name: 'RangeError', field });
+  }
+});
 
 const invalidCases = [
   ['unknown model', validBinomial, { model: 'poisson' }],

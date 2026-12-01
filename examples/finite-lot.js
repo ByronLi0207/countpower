@@ -12,8 +12,8 @@ const design = analyzeDesign({
 });
 
 const { sampleSize, criticalCount, achievedAlpha, power } = design.firstMeeting;
-console.log("Finite lot: N = 120, null count = 12, alternative count = 24");
+console.log("Finite-lot inspection: 120 items, null boundary 12 defective, alternative 24 defective");
 console.log("Requested alpha: 0.05 | Target power: 0.80");
 console.log(`Minimum sample size: ${sampleSize}`);
-console.log(`Reject when the observed count is at least ${criticalCount}.`);
-console.log(`Achieved alpha: ${achievedAlpha.toFixed(6)} | Power: ${power.toFixed(6)}`);
+console.log(`Reject when the sample contains at least ${criticalCount} defective items.`);
+console.log(`Attained alpha at 12 defects: ${achievedAlpha.toFixed(6)} | Power at 24 defects: ${power.toFixed(6)}`);

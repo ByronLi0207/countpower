@@ -1,17 +1,21 @@
 export const MAX_SAMPLE_SIZE = 500;
 export const MAX_POPULATION_SIZE = 1_000_000;
 
-function integer(value, name, min, max) {
+function inputError(field, message) {
+  return Object.assign(new RangeError(message), { field });
+}
+
+function integer(value, field, name, min, max) {
   if (typeof value === "string" && /^\d+$/.test(value.trim())) {
     value = Number(value);
   }
   if (!Number.isSafeInteger(value) || value < min || value > max) {
-    throw new RangeError(`${name} must be an integer from ${min} to ${max}.`);
+    throw inputError(field, `${name} must be an integer from ${min} to ${max}.`);
   }
   return value;
 }
 
-function decimal(value, name) {
+function decimal(value, field, name) {
   if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1) {
     const fixed = value.toFixed(12);
     if (Number(fixed) === value) value = fixed;
@@ -19,13 +23,13 @@ function decimal(value, name) {
   const match = typeof value === "string"
     && /^(?:(0|1)(?:\.(\d{0,12}))?|\.(\d{1,12}))$/.exec(value.trim());
   if (!match) {
-    throw new RangeError(`${name} must be a decimal from 0 to 1 with at most 12 decimal places.`);
+    throw inputError(field, `${name} must be a decimal from 0 to 1 with at most 12 decimal places.`);
   }
   const fraction = match[2] ?? match[3] ?? "";
   const denominator = 10n ** BigInt(fraction.length);
   const numerator = BigInt(match[1] ?? "0") * denominator + BigInt(fraction || "0");
   if (numerator > denominator) {
-    throw new RangeError(`${name} must be between 0 and 1.`);
+    throw inputError(field, `${name} must be between 0 and 1.`);
   }
   let a = denominator;
   let b = numerator;
@@ -132,76 +136,100 @@ function asNumber(numerator, denominator) {
   return mantissa * 2 ** exponent;
 }
 
+function roundedToEndpoint(value, numerator, denominator) {
+  return (value === 0 && numerator !== 0n) || (value === 1 && numerator !== denominator);
+}
+
 /**
  * Evaluate inclusive, nonrandomized one-sided rejection rules for n = 1..max.
  * Pass decimal strings to preserve the intended alpha, power and probabilities.
+ * Best power uses exact comparisons and keeps the earliest sample size on a tie.
  */
 export function analyzeDesign({
   model, direction, nullValue, alternativeValue, populationSize, alpha, targetPower, maxSampleSize,
 }) {
   if (model !== "binomial" && model !== "hypergeometric") {
-    throw new RangeError("Choose a binomial or hypergeometric model.");
+    throw inputError("model", "Choose a binomial or hypergeometric model.");
   }
   if (direction !== "greater" && direction !== "less") {
-    throw new RangeError("Choose a greater or less alternative.");
+    throw inputError("direction", "Choose a greater or less alternative.");
   }
   const reverse = direction === "less";
   const finiteLot = model === "hypergeometric";
   const population = finiteLot
-    ? integer(populationSize, "Lot size", 1, MAX_POPULATION_SIZE)
+    ? integer(populationSize, "populationSize", "Population size", 1, MAX_POPULATION_SIZE)
     : null;
-  const maxN = integer(maxSampleSize, "Maximum sample size", 1,
+  const maxN = integer(maxSampleSize, "maxSampleSize", "Maximum sample size", 1,
     finiteLot ? Math.min(population, MAX_SAMPLE_SIZE) : MAX_SAMPLE_SIZE);
-  const level = decimal(alpha, "Alpha");
-  const target = decimal(targetPower, "Target power");
+  const level = decimal(alpha, "alpha", "Significance level");
+  const target = decimal(targetPower, "targetPower", "Target power");
   if (level.numerator === 0n || level.numerator === level.denominator) {
-    throw new RangeError("Alpha must be strictly between 0 and 1.");
+    throw inputError("alpha", "Significance level must be strictly between 0 and 1.");
   }
-  if (target.numerator === 0n) throw new RangeError("Target power must be greater than 0.");
+  if (target.numerator === 0n) throw inputError("targetPower", "Target power must be greater than 0.");
 
+  const relation = reverse ? "less" : "greater";
   let nullDistribution;
   let alternativeDistribution;
   if (finiteLot) {
-    let nullCount = integer(nullValue, "Null success count", 0, population);
-    let alternativeCount = integer(alternativeValue, "Alternative success count", 0, population);
+    let nullCount = integer(nullValue, "nullValue", "Null count", 0, population);
+    let alternativeCount = integer(alternativeValue, "alternativeValue", "Alternative count", 0, population);
     if (reverse) {
       nullCount = population - nullCount;
       alternativeCount = population - alternativeCount;
     }
     if (alternativeCount <= nullCount) {
-      throw new RangeError("The alternative success count must follow the chosen direction.");
+      throw inputError("alternativeValue", `The alternative count must be ${relation} than the null count.`);
     }
     nullDistribution = (n, denominator) => hypergeometric(n, population, nullCount, denominator);
     alternativeDistribution = (n, denominator) =>
       hypergeometric(n, population, alternativeCount, denominator);
   } else {
-    let nullRate = decimal(nullValue, "Null success probability");
-    let alternativeRate = decimal(alternativeValue, "Alternative success probability");
+    let nullRate = decimal(nullValue, "nullValue", "Null probability");
+    let alternativeRate = decimal(alternativeValue, "alternativeValue", "Alternative probability");
     if (reverse) {
       nullRate = complement(nullRate);
       alternativeRate = complement(alternativeRate);
     }
     if (compare(alternativeRate, nullRate) <= 0n) {
-      throw new RangeError("The alternative success probability must follow the chosen direction.");
+      throw inputError("alternativeValue", `The alternative probability must be ${relation} than the null probability.`);
     }
     nullDistribution = (n) => binomial(n, nullRate);
     alternativeDistribution = (n) => binomial(n, alternativeRate);
   }
 
   const rows = [];
+  let bestPower = null;
+  let bestPowerFraction = null;
   for (let n = 1; n <= maxN; ++n) {
     const sharedDenominator = finiteLot ? choose(population, n) : undefined;
     const underNull = nullDistribution(n, sharedDenominator);
     const underAlternative = alternativeDistribution(n, sharedDenominator);
     const { criticalCount, tail } = upperRule(n, underNull, level);
-    const powerWeight = upperTail(criticalCount, underAlternative);
-    rows.push({
+    const powerFraction = {
+      numerator: upperTail(criticalCount, underAlternative),
+      denominator: underAlternative.denominator,
+    };
+    const achievedAlpha = asNumber(tail, underNull.denominator);
+    const power = asNumber(powerFraction.numerator, powerFraction.denominator);
+    const row = {
       sampleSize: n,
       criticalCount: reverse && criticalCount !== null ? n - criticalCount : criticalCount,
-      achievedAlpha: asNumber(tail, underNull.denominator),
-      power: asNumber(powerWeight, underAlternative.denominator),
-      meetsTarget: powerWeight * target.denominator >= target.numerator * underAlternative.denominator,
-    });
+      achievedAlpha,
+      power,
+      meetsTarget: compare(powerFraction, target) >= 0n,
+    };
+    if (roundedToEndpoint(achievedAlpha, tail, underNull.denominator)) {
+      row.achievedAlphaRoundedToEndpoint = true;
+    }
+    if (roundedToEndpoint(power, powerFraction.numerator, powerFraction.denominator)) {
+      row.powerRoundedToEndpoint = true;
+    }
+    if (!bestPowerFraction || compare(powerFraction, bestPowerFraction) > 0n) {
+      bestPowerFraction = powerFraction;
+      bestPower = row;
+    }
+    rows.push(row);
   }
-  return { rows, firstMeeting: rows.find((row) => row.meetsTarget) ?? null };
+  return { rows, firstMeeting: rows.find((row) => row.meetsTarget) ?? null, bestPower };
 }

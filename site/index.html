@@ -25,7 +25,7 @@
   <main class="shell" id="main">
     <div class="intro">
       <h1>Plan an exact count test</h1>
-      <p>Find the smallest sample that reaches your target power. See the rejection rule and the actual false-positive rate at each sample size.</p>
+      <p>Find the smallest sample that reaches your target power. See the rejection rule and its modeled probability under the null boundary and the alternative.</p>
     </div>
 
     <div class="workspace">
@@ -127,7 +127,11 @@
             </div>
           </div>
 
-          <p class="decision" id="reject-rule"></p>
+          <div class="decision">
+            <p id="reject-rule"></p>
+            <button class="quiet-button" id="show-audit-row" type="button" hidden>View in audit</button>
+          </div>
+          <p class="hint inspection-context" id="inspection-context" hidden>For this inspection, the null allows at most 12 defective items. Attained α is the modeled false-alert probability at 12. Power is the probability of flagging a lot with 24 defective items.</p>
           <div class="chart-block">
             <div class="chart-heading">
               <h3>Power by sample size</h3>
@@ -167,7 +171,7 @@
           <tbody id="audit-body"></tbody>
         </table>
       </div>
-      <p class="hint" id="probability-note" hidden>Displayed and exported probabilities are rounded. Rejection and target decisions use exact comparisons.</p>
+      <p class="hint" id="probability-note" hidden>Displayed and exported probabilities are rounded. The ≈ mark and CSV endpoint flags identify values rounded to 0% or 100%. Rejection and target decisions use exact comparisons.</p>
     </section>
 
     <section class="method" id="method" aria-labelledby="method-heading">
@@ -175,15 +179,15 @@
       <dl>
         <div>
           <dt>Sampling assumptions</dt>
-          <dd>Binomial draws are independent with one success probability. Finite-population draws are a simple random sample without replacement from a lot with a fixed success count.</dd>
+          <dd>Binomial draws are independent with one success probability. Finite-population draws are a simple random sample without replacement from a lot with a fixed success count. A full-lot census is available for lots up to 500 items.</dd>
         </div>
         <div>
           <dt>Exact rejection rule</dt>
-          <dd>At each sample size, CountPower chooses the largest one-sided tail with null probability at most α. Attained α is that tail probability under the null. Power is the probability of the same rejection event under the alternative.</dd>
+          <dd>At each sample size, CountPower chooses the largest one-sided tail with null probability at most α. Attained α is the modeled rejection probability at the null boundary. Power is the probability of the same event at the entered alternative.</dd>
         </div>
         <div>
           <dt>Minimum sample size</dt>
-          <dd>The search checks every integer from 1 through your limit. A larger sample can fall below the power target after a smaller sample meets it.</dd>
+          <dd>The search checks every integer from 1 through your limit. A larger sample can fall below the power target after a smaller sample meets it. If the target is out of reach, the result shows the earliest sample size with the highest exact power.</dd>
         </div>
       </dl>
     </section>

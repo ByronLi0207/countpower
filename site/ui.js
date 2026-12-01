@@ -1,66 +1,26 @@
-import { analyzeDesign } from "./power.js";
+import { analyzeDesign, MAX_SAMPLE_SIZE } from "./power.js";
 
 const field = (id) => document.getElementById(id);
 const form = field("design-form");
 const chart = field("power-chart");
 const errorMessage = field("form-error");
 const downloadButton = field("download-csv");
+const auditJump = field("show-audit-row");
 const percentFormat = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 2 });
 const requestedPercentFormat = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 10 });
-const wholeNumber = /^\d+$/;
-const decimalNumber = /^(?:[01](?:\.\d{0,12})?|\.\d{1,12})$/;
 const svgNamespace = "http://www.w3.org/2000/svg";
 let currentDesign = null;
 
-function readNumber(id, pattern, check, message) {
-  const input = field(id);
-  const raw = input.value.trim();
-  if (!pattern.test(raw) || !check(Number(raw))) {
-    const error = new Error(message);
-    error.input = input;
-    throw error;
-  }
-  return raw;
-}
-
-function readDesign() {
-  const model = form.elements.model.value;
-  const direction = form.elements.direction.value;
-  const finite = model === "hypergeometric";
-  const populationSize = finite
-    ? Number(readNumber("population-size", wholeNumber, (value) => value >= 1 && value <= 1_000_000,
-      "Population size must be a whole number from 1 to 1,000,000."))
-    : 0;
-  const validNull = finite
-    ? (value) => value >= 0 && value <= populationSize
-    : (value) => value >= 0 && value <= 1;
-  const validValueMessage = finite
-    ? "count must be a whole number between 0 and the population size."
-    : "probability must be a decimal from 0 to 1 with at most 12 decimal places.";
-  const kind = finite ? "count" : "probability";
-  const numberPattern = finite ? wholeNumber : decimalNumber;
-  const nullValue = readNumber("null-" + kind, numberPattern, validNull, "The null " + validValueMessage);
-  const alternativeValue = readNumber("alternative-" + kind, numberPattern, validNull, "The alternative " + validValueMessage);
-  const valuesMatchDirection = direction === "greater"
-    ? Number(alternativeValue) > Number(nullValue)
-    : Number(alternativeValue) < Number(nullValue);
-
-  if (!valuesMatchDirection) {
-    const relation = direction === "greater" ? "greater" : "less";
-    const error = new Error("The alternative " + kind + " must be " + relation + " than the null " + kind + ".");
-    error.input = field("alternative-" + kind);
-    throw error;
-  }
-
-  const alpha = readNumber("alpha", decimalNumber, (value) => value > 0 && value < 1,
-    "Significance level must be between 0 and 1, excluding both, with at most 12 decimal places.");
-  const targetPower = readNumber("target-power", decimalNumber, (value) => value > 0 && value <= 1,
-    "Target power must be greater than 0 and no greater than 1, with at most 12 decimal places.");
-  const maxAllowed = finite ? Math.min(500, populationSize) : 500;
-  const maxSampleSize = Number(readNumber("sample-maximum", wholeNumber, (value) => value >= 1 && value <= maxAllowed,
-    "Maximum sample size must be a whole number from 1 to " + maxAllowed.toLocaleString("en") + "."));
-
-  return { model, direction, nullValue, alternativeValue, populationSize, alpha, targetPower, maxSampleSize };
+function designFields(model) {
+  const kind = model === "hypergeometric" ? "count" : "probability";
+  return {
+    populationSize: field("population-size"),
+    nullValue: field("null-" + kind),
+    alternativeValue: field("alternative-" + kind),
+    alpha: field("alpha"),
+    targetPower: field("target-power"),
+    maxSampleSize: field("sample-maximum"),
+  };
 }
 
 function updateModelFields() {
@@ -71,19 +31,22 @@ function updateModelFields() {
     ? "Draw uniformly from a fixed lot without replacement."
     : "Count successes across independent trials with a fixed probability.";
   field("maximum-hint").textContent = finite
-    ? "Search from 1 to this limit, up to 500 or the population size."
-    : "Search from 1 to this limit, up to 500.";
+    ? "Search from 1 to this limit, up to " + MAX_SAMPLE_SIZE + " or the population size."
+    : "Search from 1 to this limit, up to " + MAX_SAMPLE_SIZE + ".";
 }
 
 function clearError() {
   errorMessage.hidden = true;
-  form.querySelector('[aria-invalid="true"]')?.removeAttribute("aria-invalid");
+  const invalid = form.querySelector('[aria-invalid="true"]');
+  invalid?.removeAttribute("aria-invalid");
+  invalid?.removeAttribute("aria-errormessage");
 }
 
 function markStale() {
   clearError();
   field("stale-note").hidden = !currentDesign;
   downloadButton.disabled = true;
+  auditJump.hidden = true;
 }
 
 function loadExample() {
@@ -99,7 +62,8 @@ function loadExample() {
   runDesign();
 }
 
-function percent(value) {
+function percent(value, roundedToEndpoint) {
+  if (roundedToEndpoint) return value === 1 ? "≈100%" : "≈0%";
   const label = percentFormat.format(value);
   if (value > 0 && label === "0%") return "<0.01%";
   if (value < 1 && label === "100%") return ">99.99%";
@@ -188,15 +152,19 @@ function renderAudit() {
   const tableRows = document.createDocumentFragment();
   for (const row of rows) {
     const tr = document.createElement("tr");
-    if (row.sampleSize === firstMeeting?.sampleSize) tr.className = "first-meeting";
+    tr.id = "audit-row-" + row.sampleSize;
+    if (row === firstMeeting) {
+      tr.className = "first-meeting";
+      tr.tabIndex = -1;
+    }
     const th = document.createElement("th");
     th.scope = "row";
     th.textContent = row.sampleSize;
     tr.append(th);
     const cells = [
       rejectionEvent(row.criticalCount, settings.direction),
-      percent(row.achievedAlpha),
-      percent(row.power),
+      percent(row.achievedAlpha, row.achievedAlphaRoundedToEndpoint),
+      percent(row.power, row.powerRoundedToEndpoint),
       row.meetsTarget ? "Yes" : "No"
     ];
     for (const value of cells) {
@@ -216,28 +184,36 @@ function renderAudit() {
 }
 
 function renderResults() {
-  const { rows, firstMeeting, settings } = currentDesign;
-  const selected = firstMeeting ?? rows.reduce((best, row) => row.power > best.power ? row : best);
+  const { bestPower, firstMeeting, settings } = currentDesign;
+  const selected = firstMeeting ?? bestPower;
   const targetLabel = requestedPercentFormat.format(Number(settings.targetPower));
   const rejection = rejectionEvent(selected.criticalCount, settings.direction);
+  const powerLabel = percent(selected.power, selected.powerRoundedToEndpoint);
+  const inspectionExample = settings.model === "hypergeometric" && settings.direction === "greater"
+    && settings.populationSize === 120 && Number(settings.nullValue) === 12
+    && Number(settings.alternativeValue) === 24;
   field("result-model").textContent = settings.model === "hypergeometric" ? "Finite population" : "Binomial";
   field("minimum-sample-size").textContent = firstMeeting?.sampleSize ?? "None";
   field("sample-caption").textContent = firstMeeting ? "First to reach " + targetLabel : "Through n = " + settings.maxSampleSize;
   field("power-label").textContent = firstMeeting ? "Power" : "Highest power";
-  field("achieved-power").textContent = percent(selected.power);
+  field("achieved-power").textContent = powerLabel;
   field("power-caption").textContent = firstMeeting ? "Target " + targetLabel : "n = " + selected.sampleSize + " · target " + targetLabel;
-  field("attained-alpha").textContent = percent(selected.achievedAlpha);
+  field("attained-alpha").textContent = percent(selected.achievedAlpha, selected.achievedAlphaRoundedToEndpoint);
   field("alpha-caption").textContent = "Nominal " + requestedPercentFormat.format(Number(settings.alpha));
   field("reject-rule").textContent = selected.criticalCount === null
     ? "At n = " + selected.sampleSize + ", no outcome can reject H₀ at the specified α."
-    : "At n = " + selected.sampleSize + ", reject H₀ when " + rejection + ", where X is the observed success count.";
+    : "At n = " + selected.sampleSize + ", reject H₀ when " + rejection
+      + (inspectionExample ? ", where X counts defective items in the sample." : ", where X is the observed success count.");
+  field("inspection-context").hidden = !inspectionExample;
   field("result-status").textContent = firstMeeting
-    ? "Minimum sample size " + firstMeeting.sampleSize + ", with power " + percent(selected.power) + "."
-    : "No sample size through " + settings.maxSampleSize + " reaches the " + targetLabel + " target.";
+    ? "Minimum sample size " + firstMeeting.sampleSize + ", with power " + powerLabel + "."
+    : "No sample size through " + settings.maxSampleSize + " reaches the " + targetLabel
+      + " target. Highest power occurs at sample size " + selected.sampleSize + ".";
   field("result-content").hidden = false;
   field("result-placeholder").hidden = true;
   field("stale-note").hidden = true;
   downloadButton.disabled = false;
+  auditJump.hidden = !firstMeeting;
   field("design-data").textContent = JSON.stringify(currentDesign);
   renderChart();
   renderAudit();
@@ -245,21 +221,31 @@ function renderResults() {
 
 function runDesign() {
   clearError();
-  let settings;
+  const model = form.elements.model.value;
+  const inputs = designFields(model);
+  const settings = {
+    model,
+    direction: form.elements.direction.value,
+    ...Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()])),
+  };
   let result;
   try {
-    settings = readDesign();
     result = analyzeDesign(settings);
   } catch (error) {
+    if (!error.field) throw error;
     errorMessage.textContent = error.message;
     errorMessage.hidden = false;
-    if (error.input) {
-      error.input.setAttribute("aria-invalid", "true");
-      error.input.focus();
+    const input = inputs[error.field];
+    if (input) {
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-errormessage", "form-error");
+      input.focus();
     }
     if (!currentDesign) field("result-placeholder").textContent = "Check the design settings and try again.";
     return;
   }
+  settings.maxSampleSize = Number(settings.maxSampleSize);
+  settings.populationSize = model === "hypergeometric" ? Number(settings.populationSize) : null;
   currentDesign = { settings, ...result };
   renderResults();
 }
@@ -269,13 +255,15 @@ function downloadCsv() {
   const headers = [
     "model", "direction", "population_size", "null_value", "alternative_value", "nominal_alpha",
     "target_power", "max_sample_size", "sample_size", "critical_count",
-    "comparison", "attained_alpha", "power", "meets_target", "first_meeting"
+    "comparison", "attained_alpha", "power", "meets_target", "first_meeting",
+    "attained_alpha_rounded_endpoint", "power_rounded_endpoint"
   ];
   const data = rows.map((row) => [
     settings.model, settings.direction, settings.populationSize || "", settings.nullValue,
     settings.alternativeValue, settings.alpha, settings.targetPower, settings.maxSampleSize,
     row.sampleSize, row.criticalCount ?? "", row.criticalCount === null ? "" : (settings.direction === "greater" ? ">=" : "<="),
-    row.achievedAlpha, row.power, row.meetsTarget, row.sampleSize === firstMeeting?.sampleSize
+    row.achievedAlpha, row.power, row.meetsTarget, row.sampleSize === firstMeeting?.sampleSize,
+    Boolean(row.achievedAlphaRoundedToEndpoint), Boolean(row.powerRoundedToEndpoint)
   ]);
   const csv = [headers, ...data].map((row) => row.join(",")).join("\r\n") + "\r\n";
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -298,6 +286,11 @@ form.addEventListener("input", (event) => {
 });
 field("use-example").addEventListener("click", loadExample);
 downloadButton.addEventListener("click", downloadCsv);
+auditJump.addEventListener("click", () => {
+  const row = field("audit-row-" + currentDesign.firstMeeting.sampleSize);
+  row.focus({ preventScroll: true });
+  row.scrollIntoView({ block: "center", inline: "nearest" });
+});
 
 let chartWidth;
 new ResizeObserver(([entry]) => {
