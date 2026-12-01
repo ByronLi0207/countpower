@@ -98,6 +98,22 @@ test("reachable historical files and renamed blob paths are scanned off the curr
   }
 });
 
+test("branch and tag name findings are redacted", (t) => {
+  const repo = fixture(t);
+  const branch = `review-${privateEmail}`;
+  const tag = `release-${token}`;
+  repo.git("branch", branch);
+  repo.git("tag", tag);
+
+  const result = repo.scan();
+  assert.equal(result.status, 1);
+  assert.match(result.output, /Git ref.*name.*email address/i);
+  assert.match(result.output, /Git ref.*name.*GitHub token/i);
+  for (const value of [branch, tag, privateEmail, token]) {
+    assert.equal(result.output.includes(value), false);
+  }
+});
+
 test("reachable PNG metadata and blobs referenced directly by tags are scanned", (t) => {
   const repo = fixture(t);
   const signature = Buffer.from("89504e470d0a1a0a", "hex");

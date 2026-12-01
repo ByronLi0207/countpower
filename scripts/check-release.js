@@ -222,8 +222,12 @@ function scanHistory() {
     scan(object.slice(boundary + 2), `${label} message`);
   }
 
-  for (const line of decoder.decode(git(["for-each-ref", "--format=%(objecttype) %(objectname)"])).trim().split("\n")) {
-    if (line.startsWith("tree ")) trees.add(line.slice(5));
+  const refs = decoder.decode(git(["for-each-ref", "--format=%(objecttype) %(objectname) %(refname)"]));
+  let refNumber = 0;
+  for (const line of refs.split("\n").filter(Boolean)) {
+    const [type, id, name] = line.split(" ");
+    scan(name, `Git ref #${++refNumber} name`);
+    if (type === "tree") trees.add(id);
   }
   const filenames = new Map();
   for (const tree of trees) {
@@ -250,7 +254,7 @@ try {
   report("Release scan", "unable to enumerate or read Git files or objects");
 }
 
-console.log(`Scanned ${textFiles} text files and blobs, ${images} PNG files and blobs, Git paths, and ${commits} commits.`);
+console.log(`Scanned ${textFiles} text files and blobs, ${images} PNG files and blobs, Git paths and ref names, and ${commits} commits.`);
 console.log(`CJK characters: ${findings.get("CJK characters") ?? 0}`);
 console.log(`Local home path matches: ${findings.get("possible local home path") ?? 0}`);
 console.log(`Total findings: ${[...findings.values()].reduce((sum, count) => sum + count, 0)}`);
