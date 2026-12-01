@@ -97,7 +97,41 @@ test("shows the finite-population preset and exports the complete engine audit",
 
   const actual = await expectCsvMatchesDesign(page, finiteExample);
   const worked = await readFile(new URL("../docs/inspection-example.csv", import.meta.url), "utf8");
-  expect(actual.trimEnd().replaceAll("\r\n", "\n")).toBe(worked.trimEnd().replaceAll("\r\n", "\n"));
+  expect(actual).toBe(worked);
+});
+
+test("explains a blocked calculator module and clears the message on reload", async ({ page }) => {
+  const settingsModule = "**/design-settings.js";
+  await page.route(settingsModule, (route) => route.abort());
+  await page.reload();
+  const startup = page.locator("#startup-status");
+  await expect(startup).toBeVisible();
+  await expect(startup).toContainText("CountPower could not start");
+  await expect(page.getByRole("button", { name: "Calculate design" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Open design JSON" })).toBeDisabled();
+
+  await page.unroute(settingsModule);
+  await page.reload();
+  await expect(startup).toBeHidden();
+  await expect(page.locator("#minimum-sample-size")).toHaveText("47");
+});
+
+test("shows a startup message when initialization fails", async ({ page }) => {
+  await page.addInitScript(() => { window.ResizeObserver = undefined; });
+  await page.reload();
+  const startup = page.locator("#startup-status");
+  await expect(startup).toBeVisible();
+  await expect(startup).toContainText("CountPower could not start");
+  await expect(page.locator("#result-content")).toBeHidden();
+});
+
+test("explains when the initial calculation worker cannot start", async ({ page }) => {
+  await page.addInitScript(() => { window.Worker = undefined; });
+  await page.reload();
+  const placeholder = page.locator("#result-placeholder");
+  await expect(placeholder).toBeVisible();
+  await expect(placeholder).toContainText("could not start its calculation worker");
+  await expect(page.getByRole("button", { name: "Calculate design" })).toBeEnabled();
 });
 
 test("uses generic success counts when the inspection numbers are entered manually", async ({ page }) => {
@@ -147,7 +181,7 @@ test("saves exact decimal settings and replays the same design in the CLI and br
   const originalCsv = await expectCsvMatchesDesign(page, settings);
   const designPath = await saveDesign(page);
   const contents = await readFile(designPath, "utf8");
-  expect(JSON.parse(contents)).toEqual(settings);
+  expect(JSON.parse(contents)).toEqual({ schemaVersion: 1, ...settings });
   expect(replayCsv(designPath)).toBe(originalCsv);
 
   await page.getByRole("radio", { name: "Finite population" }).check();
@@ -164,18 +198,21 @@ test("saves exact decimal settings and replays the same design in the CLI and br
 
 test("opens inspection settings with generic whole-lot success wording", async ({ page }) => {
   const contents = await readFile(await saveDesign(page), "utf8");
-  expect(JSON.parse(contents)).toEqual({ ...finiteExample, nullValue: 12, alternativeValue: 24 });
+  expect(JSON.parse(contents)).toEqual({ schemaVersion: 1, ...finiteExample, nullValue: 12, alternativeValue: 24 });
   await openDesign(page, contents);
   await expect(page.locator("#reject-rule")).toContainText("observed success count");
   await expect(page.locator("#inspection-context")).toBeHidden();
   await expect(page.locator("#minimum-sample-size")).toHaveText("47");
 });
 
-test("rejects malformed or unknown settings while preserving a matching result", async ({ page }) => {
+test("keeps a matching result when a design file has invalid settings", async ({ page }) => {
   const settings = { ...finiteExample, nullValue: 12, alternativeValue: 24 };
   for (const [contents, error] of [
     ["{", /invalid json|valid json/i],
     [JSON.stringify({ ...settings, unexpected: true }), /unknown.*unexpected/i],
+    [JSON.stringify({ ...settings, schemaVersion: 2 }), /unsupported design schema version/i],
+    [JSON.stringify(settings).replace(/}$/, ',"\\u0061lpha":0.10}'), /duplicate.*alpha/i],
+    [JSON.stringify(settings).replace('"alpha":"0.05"', '"alpha":0.050000000000000001'), /12 decimal places/i],
     [JSON.stringify({ ...settings, maxSampleSize: 121 }), /maximum sample size/i],
   ]) {
     await openDesign(page, contents);
@@ -186,6 +223,29 @@ test("rejects malformed or unknown settings while preserving a matching result",
     await expect(page.getByRole("button", { name: "Download CSV" })).toBeEnabled();
   }
   await openDesign(page, JSON.stringify({ ...settings, maxSampleSize: 60 }));
+  await expect(page.getByRole("alert")).toBeHidden();
+  await expect(page.locator("#audit-body tr")).toHaveCount(60);
+});
+
+test("rejects a design over 16 KiB before reading it", async ({ page }) => {
+  await page.evaluate(() => {
+    const readFile = File.prototype.text;
+    window.designFileReads = 0;
+    File.prototype.text = function () {
+      window.designFileReads += 1;
+      return readFile.call(this);
+    };
+  });
+  const fileAtLimit = JSON.stringify({ ...finiteExample, maxSampleSize: 60 }).padEnd(16_384, " ");
+  await openDesign(page, fileAtLimit + " ");
+  await expect(page.getByRole("alert")).toContainText("16 KiB or smaller");
+  await expect(page.locator("#minimum-sample-size")).toHaveText("47");
+  await expect(page.getByLabel("Maximum sample size")).toHaveValue("120");
+  await expect(page.getByRole("button", { name: "Save design JSON" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Download CSV" })).toBeEnabled();
+  expect(await page.evaluate(() => window.designFileReads)).toBe(0);
+
+  await openDesign(page, fileAtLimit);
   await expect(page.getByRole("alert")).toBeHidden();
   await expect(page.locator("#audit-body tr")).toHaveCount(60);
 });
@@ -319,7 +379,7 @@ test("replays the same lower-count lot audit after normalizing leading-zero inte
   };
   const originalCsv = await expectCsvMatchesDesign(page, settings);
   const designPath = await saveDesign(page);
-  expect(JSON.parse(await readFile(designPath, "utf8"))).toEqual(settings);
+  expect(JSON.parse(await readFile(designPath, "utf8"))).toEqual({ schemaVersion: 1, ...settings });
   expect(replayCsv(designPath)).toBe(originalCsv);
 });
 

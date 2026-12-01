@@ -33,8 +33,8 @@
         <div class="panel-heading">
           <h2 id="design-heading">Test design</h2>
           <div class="panel-actions">
-            <button class="quiet-button" id="use-example" type="button">Load example</button>
-            <button class="quiet-button" id="open-design" type="button">Open design JSON</button>
+            <button class="quiet-button" id="use-example" type="button" disabled>Load example</button>
+            <button class="quiet-button" id="open-design" type="button" disabled>Open design JSON</button>
           </div>
         </div>
         <input id="design-file" type="file" accept=".json,application/json" hidden>
@@ -103,11 +103,11 @@
           </label>
           <div class="sample-limit">
             <p class="hint" id="maximum-hint" role="status"></p>
-            <button class="quiet-button" id="use-limit" type="button" aria-controls="sample-maximum" aria-describedby="maximum-hint">Use limit</button>
+            <button class="quiet-button" id="use-limit" type="button" aria-controls="sample-maximum" aria-describedby="maximum-hint" disabled>Use limit</button>
           </div>
 
           <p id="form-error" class="form-error" role="alert" hidden></p>
-          <button class="primary-button" id="run-design" type="submit">
+          <button class="primary-button" id="run-design" type="submit" disabled>
             <span id="calculate-label">Calculate design</span> <span aria-hidden="true">→</span>
           </button>
           <p class="privacy-note">Design calculations and files are processed in your browser.</p>
@@ -119,9 +119,8 @@
           <h2 id="results-heading">Design results</h2>
           <span class="result-model" id="result-model">Finite population</span>
         </div>
-        <div class="result-placeholder" id="result-placeholder">
-          <noscript><p>Enable JavaScript to calculate a design.</p></noscript>
-        </div>
+        <p class="result-placeholder" id="startup-status" role="status">Starting the calculator. Enable JavaScript and reload if this message stays visible.</p>
+        <p class="result-placeholder" id="result-placeholder" role="status" hidden></p>
         <p class="stale-note" id="calculation-status" hidden>Calculating design…</p>
         <p class="stale-note" id="stale-note" hidden>Inputs changed. Calculate the design to update these results.</p>
         <div id="result-content" hidden>
@@ -236,5 +235,13 @@
     <a href="#main">Back to calculator <span aria-hidden="true">↑</span></a>
   </footer>
   <script type="application/json" id="design-data">{}</script>
+  <script>
+    window.addEventListener("load", function () {
+      var startup = document.getElementById("startup-status");
+      if (!startup.hidden) {
+        startup.textContent = "CountPower could not start. Reload the page or open it in a current browser with JavaScript enabled.";
+      }
+    });
+  </script>
 </body>
 </html>

@@ -55,7 +55,7 @@ test("replays a saved design and its complete audit at a Pages project path", as
   expect(download.suggestedFilename()).toBe("countpower-design.csv");
   const actual = await readFile(await download.path(), "utf8");
   const expected = await readFile(new URL("../docs/inspection-example.csv", import.meta.url), "utf8");
-  expect(actual.replaceAll("\r\n", "\n")).toBe(expected.replaceAll("\r\n", "\n"));
+  expect(actual).toBe(expected);
 
   const savedDesign = await downloadFile(page, "Save design JSON");
   expect(savedDesign.suggestedFilename()).toBe("countpower-design.json");

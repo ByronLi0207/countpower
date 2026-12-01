@@ -1,4 +1,5 @@
 {
+  "schemaVersion": 1,
   "model": "binomial",
   "direction": "greater",
   "nullValue": "0.20",

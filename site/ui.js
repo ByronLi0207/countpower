@@ -4,10 +4,13 @@ import { BINOMIAL_PRESET, FINITE_LOT_PRESET } from "./design-presets.js";
 import { parseDesignSettings, stringifyDesignSettings } from "./design-settings.js";
 
 const field = (id) => document.getElementById(id);
+const MAX_DESIGN_FILE_BYTES = 16 * 1024;
 const form = field("design-form");
 const populationSize = field("population-size");
 const sampleMaximum = field("sample-maximum");
 const useLimitButton = field("use-limit");
+const useExampleButton = field("use-example");
+const openDesignButton = field("open-design");
 const chart = field("power-chart");
 const errorMessage = field("form-error");
 const downloadButton = field("download-csv");
@@ -117,6 +120,12 @@ function clearDesignFileRead() {
   updateSaveAvailability();
 }
 
+function showDesignFileError(reason) {
+  clearDesignFileRead();
+  designFileError.textContent = "Could not open the design file. " + reason;
+  designFileError.hidden = false;
+}
+
 function showPreviousResults(message) {
   staleNote.textContent = auditStaleNote.textContent = message;
   staleNote.hidden = auditStaleNote.hidden = !currentDesign;
@@ -171,6 +180,10 @@ async function openDesignFile() {
   const [file] = designFileInput.files;
   if (!file) return;
   designFileInput.value = "";
+  if (file.size > MAX_DESIGN_FILE_BYTES) {
+    showDesignFileError("Choose a JSON file 16 KiB or smaller.");
+    return;
+  }
   activeDesignFile = file;
   designFileError.hidden = true;
   updateSaveAvailability();
@@ -182,10 +195,7 @@ async function openDesignFile() {
     settings = parseDesignSettings(text);
   } catch (error) {
     if (activeDesignFile !== file) return;
-    clearDesignFileRead();
-    const reason = error instanceof SyntaxError ? "Invalid JSON." : error.message;
-    designFileError.textContent = "Could not open the design file. " + reason;
-    designFileError.hidden = false;
+    showDesignFileError(error instanceof SyntaxError ? "Invalid JSON." : error.message);
     return;
   }
 
@@ -413,6 +423,12 @@ function showCalculationError(error, inputs, matchesCurrent) {
   resultStatus.textContent = "";
   if (matchesCurrent) enableCurrentResultActions();
   else showPreviousResults(staleMessage);
+  if (!currentDesign) {
+    const placeholder = field("result-placeholder");
+    placeholder.textContent = error.field ? "Check the design settings and try again." : error.message;
+    placeholder.hidden = false;
+    if (!error.field) return;
+  }
   errorMessage.textContent = error.message + (matchesCurrent ? " The previous result still matches these inputs." : "");
   errorMessage.hidden = false;
   const input = inputs[error.field];
@@ -420,10 +436,6 @@ function showCalculationError(error, inputs, matchesCurrent) {
     input.setAttribute("aria-invalid", "true");
     input.setAttribute("aria-errormessage", "form-error");
     input.focus();
-  }
-  if (!currentDesign) {
-    field("result-placeholder").textContent = "Check the design settings and try again.";
-    field("result-placeholder").hidden = false;
   }
 }
 
@@ -448,7 +460,11 @@ function runDesign() {
   field("result-placeholder").hidden = true;
   setCalculationPending(true);
   resultStatus.textContent = calculationStatus.textContent;
-  const workerError = { message: "The calculation could not start or finish. Try again." };
+  const workerError = {
+    message: currentDesign
+      ? "The calculation could not start or finish. Try again."
+      : "CountPower could not start its calculation worker. Reload the page or try a current browser.",
+  };
   try {
     const worker = new Worker(new URL("./design-worker.js", import.meta.url), { type: "module" });
     activeWorker = worker;
@@ -511,8 +527,8 @@ useLimitButton.addEventListener("click", () => {
   sampleMaximum.value = limit;
   markStale();
 });
-field("use-example").addEventListener("click", loadExample);
-field("open-design").addEventListener("click", () => designFileInput.click());
+useExampleButton.addEventListener("click", loadExample);
+openDesignButton.addEventListener("click", () => designFileInput.click());
 designFileInput.addEventListener("change", openDesignFile);
 downloadButton.addEventListener("click", () => {
   const csv = serializeDesignCsv(currentDesign.settings, currentDesign);
@@ -550,3 +566,5 @@ applyDesignSettings(BINOMIAL_PRESET);
 applyDesignSettings(FINITE_LOT_PRESET);
 updateSampleLimit();
 runDesign();
+field("startup-status").hidden = true;
+useExampleButton.disabled = openDesignButton.disabled = calculateButton.disabled = false;

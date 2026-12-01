@@ -16,9 +16,10 @@ const runCustomDesign = (...args) => spawnSync(process.execPath, ["examples/cust
 
 test("the dependency-free CLI reproduces the versioned inspection CSV", () => {
   const output = execFileSync(process.execPath, ["examples/finite-lot.js", "--csv"], {
-    cwd: repo, encoding: "utf8",
-  }).replaceAll("\r\n", "\n");
-  const [header, ...rows] = output.trimEnd().split("\n").map((line) => line.split(","));
+    cwd: repo,
+  });
+  assert.deepEqual(output, readFileSync(new URL("../docs/inspection-example.csv", import.meta.url)));
+  const [header, ...rows] = output.toString("utf8").trimEnd().split("\r\n").map((line) => line.split(","));
   const selected = rows.find((row) => row[header.indexOf("selected_design")] === "true");
   const { version } = JSON.parse(read("../package.json"));
 
@@ -28,7 +29,6 @@ test("the dependency-free CLI reproduces the versioned inspection CSV", () => {
   assert.equal(selected[header.indexOf("engine_version")], version);
   assert.equal(selected[header.indexOf("csv_schema_version")], "1");
   assert.equal(selected[header.indexOf("attained_alpha_comparison")], "below");
-  assert.equal(output, read("../docs/inspection-example.csv").replaceAll("\r\n", "\n"));
 });
 
 test("the CSV records exact alpha equality and requires comparison metadata", () => {
@@ -132,6 +132,8 @@ test("the custom CLI reports file, JSON and validation errors on stderr", (t) =>
     ["[]", /JSON object/],
     ["42", /JSON object/],
     ["{}", /missing.*model/i],
+    [JSON.stringify(settings).replace('"alpha":"0.05"', '"alpha":"0.05","\\u0061lpha":0.10'), /duplicate.*alpha/i],
+    [JSON.stringify(settings).replace('"alpha":"0.05"', '"alpha":0.050000000000000001'), /alpha|decimal|precision/i],
     [JSON.stringify({ ...settings, alhpa: "0.05" }), /unknown.*alhpa/i],
     [JSON.stringify(withoutPopulation), /missing.*populationSize/i],
     [JSON.stringify({ ...settings, model: "binomial" }), /unknown.*populationSize/i],
