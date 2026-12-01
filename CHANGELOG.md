@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Run browser calculations in a worker and show pending and stale states in the calculator and audit.
+- Preserve readable precision around decision thresholds and mark the selected design in the audit and CSV, including the highest-power fallback.
+- Exercise the worker, threshold formatting, and fallback selection in Chromium, and document the CSV fields, inspection risks, and alternate-port startup.
+- Scan branch and tag names with redacted diagnostics and require the full-history publication scan before packaging the GitHub Pages artifact.
 - Rank unmet-target designs with exact power, keep the earliest sample size on a tie, and mark rounded endpoints in the browser and CSV.
 - Share field validation across the browser and engine, and add a keyboard-accessible link to the first qualifying audit row.
 - Explain the defect-inspection example, attained alpha at the null boundary, the census limit, and local setup from a clone or ZIP.

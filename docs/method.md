@@ -48,5 +48,27 @@ The test fixtures compare the inclusive cutoffs and both probabilities
 against base R's [pbinom][binomial] and [phyper][hypergeometric]. Separate
 analytic cases exercise exact equality and small changes around a boundary.
 
+## Inspection and CSV export
+
+Assign one label to each item in the lot. Randomly permute the labels with
+equal probability for each ordering and inspect the items corresponding to the
+first 47 labels. At 24 defective items, the chance of missing the lot is
+1 minus 0.812032, or about 18.80%. If an inspection procedure specifies producer
+and consumer risks or a formal lot-release rule, use an acceptance-sampling
+plan that meets those requirements.
+
+Each CSV row describes one candidate sample size and repeats the design
+inputs. Read probabilities on the 0-to-1 scale. For the 47-item inspection
+row, the following probabilities are shown to six decimals.
+
+| CSV fields | Meaning | Inspection row |
+| --- | --- | --- |
+| `sample_size`, `comparison`, `critical_count` | Sample size and inclusive rejection rule. Blank comparison and cutoff mean the rejection region is empty. | `47`, `>=`, `8` |
+| `nominal_alpha`, `target_power` | Requested thresholds. | `0.05`, `0.80` |
+| `attained_alpha`, `power` | Modeled rejection probabilities at the null boundary and alternative. | `0.041919`, `0.812032` |
+| `meets_target`, `first_meeting` | Exact target decision and marker for the first qualifying row. | `true`, `true` |
+| `selected_design` | Marks the row shown in the result card. For an unmet target this is the earliest row with the highest exact power. | `true` |
+| `attained_alpha_rounded_endpoint`, `power_rounded_endpoint` | True if conversion to a JavaScript number rounded a probability strictly between zero and one to either endpoint. On-screen percent formatting is separate. | `false`, `false` |
+
 [binomial]: https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Binomial.html
 [hypergeometric]: https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Hypergeometric.html

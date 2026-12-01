@@ -10,6 +10,11 @@ npm run check:release
 npm run serve
 ```
 
+If port 4173 is busy, use `npm run serve -- 0` and open the printed URL.
+The demo and local server work from an extracted ZIP. The release scan needs
+Git and a clone with full history. The unit suite also uses Git for its
+temporary release-scan test fixtures.
+
 For the browser smoke tests, install Chromium once with
 `npx playwright install --only-shell chromium`, then run `npm run test:browser`.
 The calculator and command-line example use only the shared source code.
@@ -21,7 +26,8 @@ expected cutoff, achieved alpha, and power. Include a small analytic case for
 exact boundary comparisons.
 
 Run `Rscript scripts/generate-reference.R` from the repository root to regenerate
-the distribution fixtures with base R. Consult the fixture diff before committing.
+the distribution fixtures. The committed fixture was verified with base R 4.5.2.
+Consult the fixture diff before committing.
 For UI changes, load both presets, try invalid inputs, and verify that the CSV
 and displayed results agree.
 
@@ -31,5 +37,6 @@ to check the completed attribution and public URLs. Review the code, tests, and
 documentation to confirm the README development attribution.
 
 For GitHub Pages, set the Pages source to **GitHub Actions** and run
-**Publish GitHub Pages** on `main`. Its artifact contains only the `site/`
-folder. Verify the deployment URL and add it next to the README screenshot.
+**Publish GitHub Pages** on `main`. The workflow checks the full history and
+attribution before packaging the `site/` folder. Verify the deployment URL and
+add it above the README screenshot.
