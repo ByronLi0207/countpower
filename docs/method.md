@@ -40,9 +40,11 @@ and the weight is choose(K, k) choose(N-K, n-k). The engine forms the top
 weight and uses adjacent-mass ratios to sum tails. It uses the same upper-tail
 code on failures for a less alternative. Alpha comparisons, target decisions,
 and power rankings use integer cross-products, including exact equality.
-JavaScript numbers represent the probabilities returned to callers, the plot,
-and the CSV. Endpoint flags identify positive values that round to zero and
-values below one that round to one.
+Probability outputs use the nearest IEEE 754 binary64 value, with ties
+rounded to the even significand. These values are used in the plot and CSV.
+Endpoint flags identify positive values that round to zero and values below
+one that round to one. The browser can show an inequality for a nonendpoint
+value that is too close to a threshold or an endpoint for a short percentage.
 
 The test fixtures compare the inclusive cutoffs and both probabilities
 against base R's [pbinom][binomial] and [phyper][hypergeometric]. Separate
@@ -58,8 +60,9 @@ and consumer risks or a formal lot-release rule, use an acceptance-sampling
 plan that meets those requirements.
 
 Each CSV row describes one candidate sample size and repeats the design
-inputs. Read probabilities on the 0-to-1 scale. For the 47-item inspection
-row, the following probabilities are shown to six decimals.
+inputs. Read probabilities on the 0-to-1 scale. The [worked CSV](inspection-example.csv)
+contains the full search. For the 47-item inspection row, the following
+probabilities are shown to six decimals.
 
 | CSV fields | Meaning | Inspection row |
 | --- | --- | --- |

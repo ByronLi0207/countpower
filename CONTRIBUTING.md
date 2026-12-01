@@ -12,8 +12,9 @@ npm run serve
 
 If port 4173 is busy, use `npm run serve -- 0` and open the printed URL.
 The demo and local server work from an extracted ZIP. The release scan needs
-Git and a clone with full history. The unit suite also uses Git for its
-temporary release-scan test fixtures.
+Git and a clone with full history. For a shallow checkout, run
+`git fetch --unshallow --tags` and retry. The unit suite also uses Git for
+its temporary release-scan test fixtures.
 
 For the browser smoke tests, install Chromium once with
 `npx playwright install --only-shell chromium`, then run `npm run test:browser`.
@@ -34,7 +35,9 @@ and displayed results agree.
 Before publishing, fill in the approved public copyright and citation name in
 the license, citation file, and README. Run `npm run check:release -- --publication`
 to check the completed attribution and public URLs. Review the code, tests, and
-documentation to confirm the README development attribution.
+documentation to confirm the README development attribution. Manually inspect
+public names and contact details in files and Git metadata, and check the
+visible content of screenshots before publishing.
 
 For GitHub Pages, set the Pages source to **GitHub Actions** and run
 **Publish GitHub Pages** on `main`. The workflow checks the full history and

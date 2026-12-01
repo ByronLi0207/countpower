@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Round reported probabilities to the nearest binary64 value and keep interior probabilities distinct from zero and one on screen.
+- Mark the selected design on the power chart when the target is unmet, and show the selected inspection row in the preview alongside a worked CSV.
+- Clarify valid inputs and inspection limits, reject shallow release scans, and check for common machine-specific paths outside home directories.
 - Run browser calculations in a worker and show pending and stale states in the calculator and audit.
 - Preserve readable precision around decision thresholds and mark the selected design in the audit and CSV, including the highest-power fallback.
 - Exercise the worker, threshold formatting, and fallback selection in Chromium, and document the CSV fields, inspection risks, and alternate-port startup.

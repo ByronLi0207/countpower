@@ -2,9 +2,9 @@
 
 CountPower is a browser calculator for exact one-sided power and minimum sample size with binomial and finite-population counts.
 
-[Run the calculator locally](#run-the-calculator-locally) · [Reproduce the inspection example](#one-command-example)
+[Run the calculator locally](#run-the-calculator-locally) · [Reproduce the inspection example](#one-command-example) · [View the worked CSV](docs/inspection-example.csv)
 
-![CountPower running the finite-lot example with a minimum sample size of 47, an attained alpha of 4.19%, and power of 81.20%.](docs/countpower.png)
+![CountPower running the finite-lot example with the selected 47-item row highlighted in the audit. The attained alpha is 4.19% and power is 81.20%.](docs/countpower.png)
 
 When planning a binary-outcome study or a finite-lot inspection, a single sample-size estimate can hide a change in the rejection threshold. CountPower shows the cutoff, attained significance level, and power at every candidate sample size. The plot marks the first crossing, and the full search is available as a CSV. The calculator runs locally without an account, API key, runtime dependencies, or external data.
 
@@ -32,6 +32,8 @@ Attained alpha at 12 defects: 0.041919 | Power at 24 defects: 0.812032
 
 Number the 120 items, shuffle their labels uniformly, and inspect the items corresponding to the first 47 labels. Eight or more defective items trigger rejection. The model gives a 4.19% false-alert chance at 12 defective items and an 81.20% detection chance at 24 defective items, leaving an 18.80% chance of missing a lot with 24 defects. See the [inspection and export notes](docs/method.md#inspection-and-csv-export).
 
+If the planned sample size changes before inspection, use the audit row for the new size to recheck both cutoff and power. For a formal lot-release decision with prescribed producer and consumer risks, use an acceptance-sampling plan that meets those requirements.
+
 In the browser, select a model and direction, enter the null boundary and point alternative, then choose **Calculate design**. Use **View in audit** to focus the selected row, whether it is the first to meet the target or the highest-power row when the target is out of reach. **Download CSV** exports the full search with the selected design, inclusive rejection rules, probabilities, and target decisions.
 
 ## How it works
@@ -45,9 +47,10 @@ For example, a binomial test with a null probability of 0.05, an alternative of 
 ## Scope and limitations
 
 - Fixed sample size, binary outcomes, and a one-sided, nonrandomized test. The planner covers a single point alternative and a user-selected search bound.
+- Enter probabilities as decimals, such as `0.05` for 5%. Alpha is strictly between zero and one, and target power is greater than zero and may equal one. The point alternative must be strictly above the null boundary for a greater test or strictly below it for a less test.
 - The binomial model assumes independent trials with a common success probability. The hypergeometric model assumes a simple random sample without replacement from a known lot size and requires integer null and alternative success counts.
 - The search is capped at 500 draws, or the population size if smaller. A full-lot census is available for lots up to 500 items. Finite populations may contain up to 1,000,000 items. Probability inputs support up to 12 decimal places.
-- Rejection rules, target decisions, and power rankings use exact integer arithmetic. The percentages on screen are formatted for readability. A label such as `>99.99%` can come from a numeric value below 1. The CSV stores probabilities as numbers from 0 to 1. Its endpoint flags identify an exact interior probability that rounded to 0 or 1 during numeric conversion. The `meets_target` column preserves the exact target decision.
+- Rejection rules, target decisions, and power rankings use exact integer arithmetic. The browser shows extra digits or an inequality for a value too close to a threshold or endpoint to display unambiguously. The CSV stores the nearest binary64 probabilities on the 0-to-1 scale. Its endpoint flags identify an exact interior probability that rounded to 0 or 1 during numeric conversion. The `meets_target` column preserves the exact target decision.
 
 ## Related tools
 
