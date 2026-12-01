@@ -156,6 +156,48 @@ test('does not treat a power that rounds to one as an exact guarantee', () => {
   assert.equal(firstMeeting, null);
 });
 
+test('rounds powers just below one to the nearest binary64 value', () => {
+  for (const [alternativeValue, maxSampleSize] of [['0.499', 54], ['0.9', 16]]) {
+    const { rows, firstMeeting } = analyzeDesign({
+      model: 'binomial',
+      direction: 'greater',
+      nullValue: '0',
+      alternativeValue,
+      alpha: '0.05',
+      targetPower: '1',
+      maxSampleSize,
+    });
+
+    assert.deepEqual(rows.at(-1), {
+      sampleSize: maxSampleSize,
+      criticalCount: 1,
+      achievedAlpha: 0,
+      power: 0.9999999999999999,
+      meetsTarget: false,
+    });
+    assert.equal(firstMeeting, null);
+  }
+});
+
+test('rounds the midpoint below one toward the even significand', () => {
+  const { rows } = analyzeDesign({
+    model: 'binomial',
+    direction: 'greater',
+    nullValue: '0',
+    alternativeValue: '0.5',
+    alpha: '0.05',
+    targetPower: '1',
+    maxSampleSize: 54,
+  });
+
+  // Exact powers at n = 53 and n = 54 are 1 - 2^-53 and 1 - 2^-54.
+  assert.equal(rows[52].power, 0.9999999999999999);
+  assert.equal(rows[52].powerRoundedToEndpoint, undefined);
+  assert.equal(rows[53].power, 1);
+  assert.equal(rows[53].powerRoundedToEndpoint, true);
+  assert.equal(rows[53].meetsTarget, false);
+});
+
 test('ranks candidates by exact power after their reported power rounds to one', () => {
   for (const [alternativeValue, maxSampleSize] of [['0.5', 100], ['0.999999999999', 3]]) {
     const { rows, firstMeeting, bestPower } = analyzeDesign({

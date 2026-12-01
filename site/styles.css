@@ -5,6 +5,7 @@
   --ink: #201a33;
   --muted: #615a73;
   --line: #e7e2ef;
+  --input-line: #8a7d9c;
   --accent: #5735bd;
   --accent-deep: #4829a5;
   --accent-soft: #f1ebff;
@@ -127,7 +128,7 @@ legend { margin-bottom: .35rem; padding: 0; }
 .field input {
   width: 100%;
   min-height: 39px;
-  border: 1px solid #ded8e9;
+  border: 1px solid var(--input-line);
   border-radius: 8px;
   margin-top: .33rem;
   padding: .35rem .55rem;
@@ -137,12 +138,12 @@ legend { margin-bottom: .35rem; padding: 0; }
   font-weight: 550;
   font-variant-numeric: tabular-nums;
 }
-.field input:hover { border-color: #bbacd8; }
+.field input:hover { border-color: var(--accent); }
 .field input[aria-invalid="true"] { border-color: var(--danger); }
 .symbol { color: var(--muted); font-weight: 580; white-space: nowrap; }
 .hint { color: var(--muted); font-size: .77rem; line-height: 1.45; }
 fieldset .hint { margin-top: .38rem; }
-.maximum-hint { margin-top: -.62rem; }
+.maximum-hint, .probability-input-hint { margin-top: -.62rem; }
 .form-error { color: var(--danger); font-size: .83rem; font-weight: 630; }
 .primary-button {
   display: flex;
@@ -232,6 +233,14 @@ fieldset .hint { margin-top: .38rem; }
 .chart-target { stroke: var(--target); stroke-width: 1.3; stroke-dasharray: 5 4; }
 .chart-marker-guide { stroke: #b1a1d5; stroke-width: 1; stroke-dasharray: 3 4; }
 .chart-marker { fill: var(--accent); stroke: white; stroke-width: 2; }
+.power-chart .chart-marker-label {
+  fill: var(--accent-deep);
+  stroke: white;
+  stroke-width: 3;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-weight: 700;
+}
 .chart-note { margin-top: .23rem; }
 
 .audit { margin-block: 1.1rem 0; }

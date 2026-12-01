@@ -92,11 +92,12 @@ function loadExample() {
 function percent(value, roundedToEndpoint, threshold, belowThreshold) {
   if (roundedToEndpoint) return value === 1 ? "≈100%" : "≈0%";
   const label = percentFormats[0].format(value);
+  if (value === 0 || value === 1) return label;
   const limit = Number(threshold);
-  if (value > 0 && label === "0%" && (threshold === undefined || (belowThreshold && limit >= 0.0001))) {
+  if (label === "0%" && (threshold === undefined || (belowThreshold && limit >= 0.0001))) {
     return "<0.01%";
   }
-  if (value < 1 && label === "100%" && (threshold === undefined || (!belowThreshold && limit <= 0.9999))) {
+  if (label === "100%" && (threshold === undefined || (!belowThreshold && limit <= 0.9999))) {
     return ">99.99%";
   }
   if (threshold === undefined) return label;
@@ -105,6 +106,7 @@ function percent(value, roundedToEndpoint, threshold, belowThreshold) {
   const thresholdPercent = Number.parseFloat(thresholdLabel);
   for (const format of percentFormats) {
     const candidate = format.format(value);
+    if (candidate === "0%" || candidate === "100%") continue;
     if ((Number.parseFloat(candidate) < thresholdPercent) === belowThreshold) return candidate;
   }
   return (belowThreshold ? "<" : "≥") + thresholdLabel;
@@ -136,6 +138,7 @@ function renderChart() {
   if (!currentDesign) return;
 
   const { rows, firstMeeting, settings } = currentDesign;
+  const selected = selectedRow(currentDesign);
   const target = Number(settings.targetPower);
   const targetLabel = requestedPercentFormat.format(target);
   const max = settings.maxSampleSize;
@@ -150,13 +153,15 @@ function renderChart() {
   const svg = chartElement("svg", {
     viewBox: "0 0 " + width + " " + height,
     role: "img",
-    "aria-labelledby": "chart-title chart-description"
+    "aria-labelledby": "chart-title",
+    "aria-describedby": "chart-description",
   });
   svg.append(
     chartElement("title", { id: "chart-title" }, "Exact power by sample size"),
     chartElement("desc", { id: "chart-description" }, firstMeeting
       ? "The curve first reaches the " + targetLabel + " target at sample size " + firstMeeting.sampleSize + ". Values are listed in the audit table."
-      : "No sample reaches the " + targetLabel + " target through sample size " + max + ". Values are listed in the audit table.")
+      : "No sample reaches the " + targetLabel + " target through sample size " + max
+        + ". Highest power occurs at sample size " + selected.sampleSize + ". Values are listed in the audit table.")
   );
 
   const drawLine = (x1, y1, x2, y2, className) => {
@@ -185,13 +190,19 @@ function renderChart() {
 
   drawLine(left, y(target), right, y(target), "chart-target");
   svg.append(chartElement("polyline", { points: path, class: "chart-power" }));
-  if (firstMeeting) {
-    const markerX = x(firstMeeting.sampleSize);
-    const markerY = y(firstMeeting.power);
-    drawLine(markerX, markerY, markerX, bottom, "chart-marker-guide");
-    svg.append(chartElement("circle", { cx: markerX, cy: markerY, r: 5, class: "chart-marker" }));
-  } else if (max === 1) {
-    svg.append(chartElement("circle", { cx: points[0][0], cy: points[0][1], r: 4, class: "chart-marker" }));
+  const markerX = x(selected.sampleSize);
+  const markerY = y(selected.power);
+  drawLine(markerX, markerY, markerX, bottom, "chart-marker-guide");
+  svg.append(chartElement("circle", {
+    cx: markerX, cy: markerY, r: 5, class: "chart-marker",
+    "data-sample-size": selected.sampleSize,
+  }));
+  if (!firstMeeting) {
+    const labelX = Math.max(left + 65, Math.min(markerX, right - 65));
+    const labelY = markerY < top + 18 ? markerY + 17 : markerY - 10;
+    svg.append(chartElement("text", {
+      x: labelX, y: labelY, "text-anchor": "middle", class: "chart-marker-label",
+    }, "Highest power · n = " + selected.sampleSize));
   }
   chart.replaceChildren(svg);
 }

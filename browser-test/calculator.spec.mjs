@@ -17,8 +17,8 @@ async function expectCsvMatchesDesign(page, settings) {
   await page.getByRole("button", { name: "Download CSV" }).click();
   const download = await downloadEvent;
   expect(download.suggestedFilename()).toBe("countpower-design.csv");
-  const [header, ...records] = (await readFile(await download.path(), "utf8"))
-    .trimEnd().split(/\r?\n/).map((line) => line.split(","));
+  const csv = (await readFile(await download.path(), "utf8")).trimEnd().replaceAll("\r\n", "\n");
+  const [header, ...records] = csv.split("\n").map((line) => line.split(","));
 
   expect(header).toEqual([
     "model", "direction", "population_size", "null_value", "alternative_value", "nominal_alpha",
@@ -37,6 +37,7 @@ async function expectCsvMatchesDesign(page, settings) {
     Boolean(row.achievedAlphaRoundedToEndpoint), Boolean(row.powerRoundedToEndpoint),
     row.sampleSize === selected.sampleSize,
   ].map(String)));
+  return csv;
 }
 
 test.beforeEach(async ({ page }) => {
@@ -60,7 +61,9 @@ test("shows the finite-population preset and exports the complete engine audit",
   await expect(firstMeetingRow).toBeFocused();
   await expect(firstMeetingRow).toBeInViewport();
 
-  await expectCsvMatchesDesign(page, finiteExample);
+  const actual = await expectCsvMatchesDesign(page, finiteExample);
+  const worked = await readFile(new URL("../docs/inspection-example.csv", import.meta.url), "utf8");
+  expect(actual).toBe(worked.trimEnd().replaceAll("\r\n", "\n"));
 });
 
 test("runs the binomial preset and exports a lower-tail cutoff", async ({ page }) => {
@@ -132,6 +135,10 @@ test("selects the exact highest-power row for an unattained 100% target", async 
   await expect(page.locator("#achieved-power")).toHaveText("≈100%");
   await expect(page.locator("#audit-body tr").last()).toContainText("≈100%");
   await expect(page.locator("#audit-body tr.first-meeting")).toHaveCount(0);
+  const chart = page.getByRole("img", { name: "Exact power by sample size", exact: true });
+  await expect(chart).toHaveAccessibleDescription(/Highest power occurs at sample size 100/);
+  await expect(chart.locator(".chart-marker")).toHaveAttribute("data-sample-size", "100");
+  await expect(chart.locator(".chart-marker-label")).toHaveText("Highest power · n = 100");
   const selectedRow = page.locator("#audit-body tr.selected-design");
   await expect(selectedRow.getByRole("rowheader")).toContainText("100");
   await expect(selectedRow).toHaveAttribute("id", "audit-row-100");
@@ -142,6 +149,28 @@ test("selects the exact highest-power row for an unattained 100% target", async 
     ...binomialExample, nullValue: "0", alternativeValue: "0.5", targetPower: "1", maxSampleSize: 100,
   });
 });
+
+for (const probe of [
+  { name: "near zero", nullValue: "0.000001", alternativeValue: "0.000002",
+    alpha: "0.000005", targetPower: "0.000003", attained: "0.0001%", power: "0.0002%", meets: "No" },
+  { name: "near one", nullValue: "0.00004", alternativeValue: "0.999999",
+    alpha: "0.00005", targetPower: "0.9999991", attained: "0.004%", power: "99.9999%", meets: "No" },
+]) {
+  test(`shows interior attained alpha and power ${probe.name} without rounding to endpoints`, async ({ page }) => {
+    await page.getByRole("radio", { name: "Binomial" }).check();
+    await page.locator("#null-probability").fill(probe.nullValue);
+    await page.locator("#alternative-probability").fill(probe.alternativeValue);
+    await page.getByLabel("Significance level").fill(probe.alpha);
+    await page.getByLabel("Target power").fill(probe.targetPower);
+    await page.getByLabel("Maximum sample size").fill("1");
+    await page.getByRole("button", { name: "Calculate design" }).click();
+
+    await expect(page.locator("#attained-alpha")).toHaveText(probe.attained);
+    await expect(page.locator("#achieved-power")).toHaveText(probe.power);
+    const audit = page.locator("#audit-row-1");
+    await expect(audit.getByRole("cell")).toHaveText(["X ≥ 1", probe.attained, probe.power, probe.meets]);
+  });
+}
 
 test("keeps values on the correct side of near-equal thresholds in the summary and audit", async ({ page }) => {
   const settings = {

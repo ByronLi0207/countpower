@@ -45,12 +45,13 @@
             <p class="hint" id="model-hint">Draw uniformly from a fixed lot without replacement.</p>
           </fieldset>
 
-          <fieldset>
+          <fieldset aria-describedby="direction-hint">
             <legend>Alternative direction</legend>
             <div class="segments">
               <label><input type="radio" name="direction" id="direction-greater" value="greater" checked><span>Higher count</span></label>
               <label><input type="radio" name="direction" id="direction-less" value="less"><span>Lower count</span></label>
             </div>
+            <p class="hint" id="direction-hint">The alternative must be strictly on the selected side of the null.</p>
           </fieldset>
 
           <div class="model-fields" id="finite-fields">
@@ -80,12 +81,14 @@
 
           <div class="field-pair">
             <label class="field" for="alpha">Significance level <span class="symbol">α</span>
-              <input type="text" inputmode="decimal" id="alpha" value="0.05" autocomplete="off" required>
+              <input type="text" inputmode="decimal" id="alpha" value="0.05" autocomplete="off" aria-describedby="probability-input-hint" required>
             </label>
             <label class="field" for="target-power">Target power
-              <input type="text" inputmode="decimal" id="target-power" value="0.80" autocomplete="off" required>
+              <input type="text" inputmode="decimal" id="target-power" value="0.80" autocomplete="off" aria-describedby="probability-input-hint" required>
             </label>
           </div>
+
+          <p class="hint probability-input-hint" id="probability-input-hint">Enter decimals such as 0.05 for 5%. Use 0 &lt; α &lt; 1 and 0 &lt; target power ≤ 1.</p>
 
           <label class="field" for="sample-maximum">Maximum sample size
             <input type="text" inputmode="numeric" id="sample-maximum" value="120" autocomplete="off" aria-describedby="maximum-hint" required>
@@ -131,7 +134,7 @@
             <p id="reject-rule"></p>
             <button class="quiet-button" id="show-audit-row" type="button" hidden>View in audit</button>
           </div>
-          <p class="hint inspection-context" id="inspection-context" hidden>For this inspection, the null allows at most 12 defective items. Attained α is the modeled false-alert probability at 12. Power is the probability of flagging a lot with 24 defective items.</p>
+          <p class="hint inspection-context" id="inspection-context" hidden>For this inspection, the null allows at most 12 defective items. Attained α is the modeled false-alert probability at 12. Power is the probability of flagging a lot with 24 defective items. Follow your formal lot-release procedure. If the actual sample size changes, recheck the rejection cutoff and power.</p>
           <div class="chart-block">
             <div class="chart-heading">
               <h3>Power by sample size</h3>

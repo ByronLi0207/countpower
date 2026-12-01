@@ -8,7 +8,10 @@ export default defineConfig({
   outputDir: "../test-results",
   projects: [
     { name: "chromium", testMatch: "calculator.spec.mjs" },
-    { name: "phone", testMatch: "phone.spec.mjs", use: { ...devices["Pixel 7"] } },
+    {
+      name: "phone", testMatch: "phone.spec.mjs",
+      use: { ...devices["Pixel 7"], viewport: { ...devices["Pixel 7"].viewport, width: 390 } },
+    },
   ],
   webServer: {
     command: "node scripts/serve.js 0",

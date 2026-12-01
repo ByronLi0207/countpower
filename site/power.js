@@ -117,23 +117,24 @@ function upperTail(criticalCount, { min, max, denominator, topWeight, stepDown }
   return tail;
 }
 
-function leadingBits(value) {
-  const shift = Math.max(0, value.toString(2).length - 54);
-  return [Number(value >> BigInt(shift)), shift];
-}
-
-// Convert only for presentation, avoiding Infinity / Infinity for large weights.
+// Round the exact probability to binary64 for presentation.
 function asNumber(numerator, denominator) {
   if (numerator === 0n) return 0;
   if (numerator === denominator) return 1;
-  const [top, topShift] = leadingBits(numerator);
-  const [bottom, bottomShift] = leadingBits(denominator);
-  const exponent = topShift - bottomShift;
-  const mantissa = top / bottom;
-  if (exponent < -1022) {
-    return (mantissa * 2 ** (exponent + 1022)) * 2 ** -1022;
+
+  let exponent = numerator.toString(2).length - denominator.toString(2).length;
+  if ((numerator << BigInt(-exponent)) < denominator) --exponent;
+
+  // Scale to the spacing of adjacent binary64 values, including subnormals.
+  const spacingExponent = Math.max(exponent - 52, -1074);
+  const scaledNumerator = numerator << BigInt(-spacingExponent);
+  let significand = scaledNumerator / denominator;
+  const twiceRemainder = 2n * (scaledNumerator % denominator);
+  if (twiceRemainder > denominator
+      || (twiceRemainder === denominator && significand % 2n === 1n)) {
+    ++significand;
   }
-  return mantissa * 2 ** exponent;
+  return Number(significand) * 2 ** spacingExponent;
 }
 
 function roundedToEndpoint(value, numerator, denominator) {
