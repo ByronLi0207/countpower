@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
 const workspace = fileURLToPath(new URL("../../", import.meta.url));
@@ -31,9 +31,9 @@ function fixture(t) {
     git("add", "--all");
     git("commit", "-qm", message);
   };
-  const scan = (...args) => {
+  const scanAt = (directory, ...args) => {
     const { status, stdout, stderr, error } = spawnSync(
-      process.execPath, ["scripts/check-release.js", ...args], { cwd, env, encoding: "utf8" },
+      process.execPath, ["scripts/check-release.js", ...args], { cwd: directory, env, encoding: "utf8" },
     );
     assert.ifError(error);
     return { status, output: stdout + stderr };
@@ -44,8 +44,27 @@ function fixture(t) {
   copyFileSync(scanner, `${cwd}/scripts/check-release.js`);
   write("README.md", "# CountPower\n");
   commit("Initial clean files");
-  return { git, write, remove, commit, scan, env };
+  return { git, write, remove, commit, scan: (...args) => scanAt(cwd, ...args), scanAt, cwd, env };
 }
+
+test("release and publication scans require full repository history", (t) => {
+  const repo = fixture(t);
+  repo.write("README.md", "# CountPower release\n");
+  repo.commit("Update public documentation");
+  const shallow = `${repo.cwd}/shallow`;
+  repo.git("clone", "--quiet", "--depth", "1", pathToFileURL(repo.cwd).href, shallow);
+
+  for (const args of [[], ["--publication"]]) {
+    const result = repo.scanAt(shallow, ...args);
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /shallow checkout.*git fetch --unshallow/i);
+  }
+
+  repo.git("-C", shallow, "fetch", "--quiet", "--unshallow");
+  const full = repo.scanAt(shallow);
+  assert.equal(full.status, 0, full.output);
+  assert.match(full.output, /2 commits/);
+});
 
 test("the release scan accepts reserved and public noreply identities", (t) => {
   const repo = fixture(t);
@@ -71,6 +90,19 @@ test("working-tree findings do not disclose private filenames or values", (t) =>
   for (const value of [privateEmail, filename, phone, token]) {
     assert.equal(result.output.includes(value), false);
   }
+});
+
+test("machine-specific paths outside home directories are detected and redacted", (t) => {
+  const repo = fixture(t);
+  const paths = [
+    ["", "private", "var", "folders", "build", "artifact"].join("/"),
+    ["", "Volumes", "work-drive", "workspace"].join("/"),
+  ];
+  repo.write("notes.txt", paths.join("\n"));
+  const result = repo.scan();
+  assert.equal(result.status, 1);
+  assert.match(result.output, /possible machine-specific path/);
+  for (const path of paths) assert.equal(result.output.includes(path), false);
 });
 
 test("reachable historical files and renamed blob paths are scanned off the current branch", (t) => {

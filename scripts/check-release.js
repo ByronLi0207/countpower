@@ -23,6 +23,7 @@ const records = (data) => decoder.decode(data).split("\0").filter(Boolean);
 const pngSignature = Buffer.from("89504e470d0a1a0a", "hex");
 const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}\u3000-\u303f\uff00-\uffef]/gu;
 const localPath = /(?:\/(?:Users|home)\/[^\s/]|[A-Z]:\\Users\\)/i;
+const machinePath = /(?<![\w/])(?:\/(?:(?:private\/)?(?:tmp|var\/tmp)|private\/var\/folders|Volumes|mnt|media)\/[^\s/]|[A-Z]:\\(?:Temp|ProgramData|Documents and Settings)\\)/i;
 const email = /[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+/gi;
 const publicEmail = /^(?:noreply@example\.com|git@github\.com|[^@]+@users\.noreply\.github\.com)$/i;
 const assignment = /\b(?:[A-Z0-9]+[_-])*(?:api[_-]?key|client[_-]?secret|(?:access|auth|refresh)[_-]?token|password|passwd|secret|token)["']?\s*[:=]\s*["']?([A-Za-z0-9_+/@.-]{8,})/gi;
@@ -55,6 +56,7 @@ function report(label, rule, count = 1) {
 function scan(text, label) {
   const rules = [["CJK characters", [...text.matchAll(cjk)].length]];
   if (localPath.test(text)) rules.push(["possible local home path", 1]);
+  if (machinePath.test(text)) rules.push(["possible machine-specific path", 1]);
   for (const [rule, pattern] of privacyRules) {
     if (pattern.test(text)) rules.push([rule, 1]);
   }
@@ -247,9 +249,13 @@ function scanHistory() {
 }
 
 try {
-  scanWorkingTree();
-  scanHistory();
-  scanIndex();
+  if (decoder.decode(git(["rev-parse", "--is-shallow-repository"])).trim() === "true") {
+    report("Release scan", "shallow checkout. Run git fetch --unshallow --tags and retry");
+  } else {
+    scanWorkingTree();
+    scanHistory();
+    scanIndex();
+  }
 } catch {
   report("Release scan", "unable to enumerate or read Git files or objects");
 }
@@ -257,5 +263,6 @@ try {
 console.log(`Scanned ${textFiles} text files and blobs, ${images} PNG files and blobs, Git paths and ref names, and ${commits} commits.`);
 console.log(`CJK characters: ${findings.get("CJK characters") ?? 0}`);
 console.log(`Local home path matches: ${findings.get("possible local home path") ?? 0}`);
+console.log(`Other machine path matches: ${findings.get("possible machine-specific path") ?? 0}`);
 console.log(`Total findings: ${[...findings.values()].reduce((sum, count) => sum + count, 0)}`);
 if (findings.size) process.exitCode = 1;
