@@ -1,4 +1,5 @@
 import { MAX_SAMPLE_SIZE } from "./power.js";
+import { serializeDesignCsv } from "./design-csv.js";
 
 const field = (id) => document.getElementById(id);
 const form = field("design-form");
@@ -6,6 +7,9 @@ const chart = field("power-chart");
 const errorMessage = field("form-error");
 const downloadButton = field("download-csv");
 const auditJump = field("show-audit-row");
+const auditFrame = field("audit-table-frame");
+const auditOverflow = field("audit-overflow");
+const auditVerdict = field("audit-selected-verdict");
 const resultStatus = field("result-status");
 const calculationStatus = field("calculation-status");
 const calculateButton = field("run-design");
@@ -25,6 +29,7 @@ let activeWorker = null;
 let pendingSettingsKey = null;
 
 const selectedRow = ({ firstMeeting, bestPower }) => firstMeeting ?? bestPower;
+const targetVerdict = ({ meetsTarget }) => meetsTarget ? "Target met" : "Target not met";
 
 function designFields(model) {
   const kind = model === "hypergeometric" ? "count" : "probability";
@@ -157,7 +162,7 @@ function renderChart() {
 
   const { rows, firstMeeting, settings } = currentDesign;
   const selected = selectedRow(currentDesign);
-  const verdict = selected.meetsTarget ? "Target met" : "Target not met";
+  const verdict = targetVerdict(selected);
   const target = Number(settings.targetPower);
   const targetLabel = requestedPercentFormat.format(target);
   const max = settings.maxSampleSize;
@@ -238,6 +243,7 @@ function renderAudit() {
       tr.classList.add("selected-design");
       if (firstMeeting) tr.classList.add("first-meeting");
       tr.tabIndex = -1;
+      tr.setAttribute("aria-describedby", auditVerdict.id);
     }
     const th = document.createElement("th");
     th.scope = "row";
@@ -265,8 +271,9 @@ function renderAudit() {
     tableRows.append(tr);
   }
   field("audit-body").replaceChildren(tableRows);
-  field("audit-table-frame").hidden = false;
-  field("audit-table-frame").scrollTop = 0;
+  auditVerdict.textContent = "n = " + selected.sampleSize + " · " + targetVerdict(selected);
+  auditFrame.hidden = false;
+  auditFrame.scrollTop = auditFrame.scrollLeft = 0;
   field("probability-note").hidden = false;
   field("audit-caption").textContent = rows.length + (rows.length === 1 ? " candidate checked." : " candidates checked.")
     + (firstMeeting
@@ -280,10 +287,15 @@ function renderResults() {
   const targetLabel = requestedPercentFormat.format(Number(settings.targetPower));
   const rejection = rejectionEvent(selected.criticalCount, settings.direction);
   const powerLabel = powerPercent(selected, settings);
-  const inspectionExample = settings.model === "hypergeometric" && settings.direction === "greater"
+  const finite = settings.model === "hypergeometric";
+  const inspectionExample = finite && settings.direction === "greater"
     && settings.populationSize === 120 && Number(settings.nullValue) === 12
     && Number(settings.alternativeValue) === 24;
-  field("result-model").textContent = settings.model === "hypergeometric" ? "Finite population" : "Binomial";
+  const parameter = finite ? "K" : "p";
+  const nullComparison = settings.direction === "greater" ? "≤" : "≥";
+  const nullValue = finite ? Number(settings.nullValue) : settings.nullValue;
+  const alternativeValue = finite ? Number(settings.alternativeValue) : settings.alternativeValue;
+  field("result-model").textContent = finite ? "Finite population" : "Binomial";
   field("minimum-sample-size").textContent = firstMeeting?.sampleSize ?? "None";
   field("sample-caption").textContent = firstMeeting ? "First to reach " + targetLabel : "Through n = " + settings.maxSampleSize;
   field("power-label").textContent = firstMeeting ? "Power" : "Highest power";
@@ -295,6 +307,14 @@ function renderResults() {
     ? "At n = " + selected.sampleSize + ", no outcome can reject H₀ at the specified α."
     : "At n = " + selected.sampleSize + ", reject H₀ when " + rejection
       + (inspectionExample ? ", where X counts defective items in the sample." : ", where X is the observed success count.");
+  field("result-null").textContent = "H₀: " + parameter + " " + nullComparison + " " + nullValue;
+  field("result-alternative").textContent = parameter + " = " + alternativeValue;
+  const countMeaning = inspectionExample ? "defective items" : "successes";
+  const parameterMeaning = finite
+    ? "K counts " + countMeaning + " in the whole lot (N = " + settings.populationSize + ")."
+    : "p is the common success probability.";
+  field("hypothesis-note").textContent = parameterMeaning
+    + " Attained α is calculated at the null boundary and power at the planning alternative.";
   field("inspection-context").hidden = !inspectionExample;
   resultStatus.textContent = firstMeeting
     ? "Minimum sample size " + firstMeeting.sampleSize + ", with power " + powerLabel + "."
@@ -376,23 +396,7 @@ function runDesign() {
 }
 
 function downloadCsv() {
-  const { rows, settings, firstMeeting } = currentDesign;
-  const selected = selectedRow(currentDesign);
-  const headers = [
-    "model", "direction", "population_size", "null_value", "alternative_value", "nominal_alpha",
-    "target_power", "max_sample_size", "sample_size", "critical_count",
-    "comparison", "attained_alpha", "power", "meets_target", "first_meeting",
-    "attained_alpha_rounded_endpoint", "power_rounded_endpoint", "selected_design"
-  ];
-  const data = rows.map((row) => [
-    settings.model, settings.direction, settings.populationSize || "", settings.nullValue,
-    settings.alternativeValue, settings.alpha, settings.targetPower, settings.maxSampleSize,
-    row.sampleSize, row.criticalCount ?? "", row.criticalCount === null ? "" : (settings.direction === "greater" ? ">=" : "<="),
-    row.achievedAlpha, row.power, row.meetsTarget, row.sampleSize === firstMeeting?.sampleSize,
-    Boolean(row.achievedAlphaRoundedToEndpoint), Boolean(row.powerRoundedToEndpoint),
-    row.sampleSize === selected.sampleSize
-  ]);
-  const csv = [headers, ...data].map((row) => row.join(",")).join("\r\n") + "\r\n";
+  const csv = serializeDesignCsv(currentDesign.settings, currentDesign);
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -427,4 +431,13 @@ new ResizeObserver(([entry]) => {
     renderChart();
   }
 }).observe(chart);
+
+const auditResize = new ResizeObserver(() => {
+  const overflowing = auditFrame.scrollWidth > auditFrame.clientWidth;
+  auditOverflow.hidden = !overflowing;
+  if (overflowing) auditFrame.setAttribute("aria-describedby", "audit-overflow-note");
+  else auditFrame.removeAttribute("aria-describedby");
+});
+auditResize.observe(auditFrame);
+auditResize.observe(auditFrame.querySelector("table"));
 runDesign();

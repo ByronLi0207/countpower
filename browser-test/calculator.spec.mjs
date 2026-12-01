@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { analyzeDesign } from "../site/power.js";
+import { analyzeDesign, ENGINE_VERSION } from "../site/power.js";
 
 const exampleSettings = { alpha: "0.05", targetPower: "0.80", maxSampleSize: 120 };
 const finiteExample = {
@@ -24,9 +24,10 @@ async function expectCsvMatchesDesign(page, settings) {
     "model", "direction", "population_size", "null_value", "alternative_value", "nominal_alpha",
     "target_power", "max_sample_size", "sample_size", "critical_count", "comparison",
     "attained_alpha", "power", "meets_target", "first_meeting", "attained_alpha_rounded_endpoint",
-    "power_rounded_endpoint", "selected_design",
+    "power_rounded_endpoint", "selected_design", "engine_version", "csv_schema_version",
+    "attained_alpha_comparison",
   ]);
-  const { rows, firstMeeting, bestPower } = analyzeDesign(settings);
+  const { rows, firstMeeting, bestPower } = analyzeDesign(settings, { includeAlphaComparison: true });
   const selected = firstMeeting ?? bestPower;
   const comparison = settings.direction === "greater" ? ">=" : "<=";
   expect(records).toEqual(rows.map((row) => [
@@ -35,7 +36,7 @@ async function expectCsvMatchesDesign(page, settings) {
     row.sampleSize, row.criticalCount ?? "", row.criticalCount === null ? "" : comparison,
     row.achievedAlpha, row.power, row.meetsTarget, row.sampleSize === firstMeeting?.sampleSize,
     Boolean(row.achievedAlphaRoundedToEndpoint), Boolean(row.powerRoundedToEndpoint),
-    row.sampleSize === selected.sampleSize,
+    row.sampleSize === selected.sampleSize, ENGINE_VERSION, "1", row.achievedAlphaBelowNominal ? "below" : "equal",
   ].map(String)));
   return csv;
 }
@@ -51,11 +52,19 @@ test("shows the finite-population preset and exports the complete engine audit",
   await expect(page.locator("#achieved-power")).toHaveText(/^81\.20?%$/);
   await expect(page.locator("#attained-alpha")).toHaveText("4.19%");
   await expect(page.locator("#reject-rule")).toContainText("X ≥ 8");
+  await expect(page.locator("#result-null")).toHaveText("H₀: K ≤ 12");
+  await expect(page.locator("#result-alternative")).toHaveText("K = 24");
+  await expect(page.locator("#hypothesis-note")).toContainText("whole lot (N = 120)");
+  for (const id of ["null-count", "alternative-count"]) {
+    await expect(page.locator("#" + id)).toHaveAccessibleDescription(/counts for the whole lot/);
+  }
   await expect(page.getByRole("img", { name: "Power by sample size (rounded)" })).toBeVisible();
   await expect(page.locator(".chart-marker-label")).toHaveText("n = 47 · Target met");
   await expect(page.locator("#audit-body tr")).toHaveCount(120);
   await expect(page.locator("#audit-body tr.first-meeting").getByRole("rowheader")).toHaveAccessibleName("47, selected design");
   await expect(page.locator("#fixed-sample-note")).toContainText("before observing outcomes");
+  await expect(page.locator("#audit-overflow-note")).toBeHidden();
+  await expect(page.locator("#audit-table-frame")).not.toHaveAttribute("aria-describedby", /audit-overflow-note/);
 
   await page.locator("#show-audit-row").press("Enter");
   const firstMeetingRow = page.locator("#audit-row-47");
@@ -76,6 +85,9 @@ test("runs the binomial preset and exports a lower-tail cutoff", async ({ page }
   await expect(page.locator("#minimum-sample-size")).toHaveText("35");
   await expect(page.locator("#achieved-power")).toHaveText("80.48%");
   await expect(page.locator("#reject-rule")).toContainText("X ≥ 12");
+  await expect(page.locator("#result-null")).toHaveText("H₀: p ≤ 0.20");
+  await expect(page.locator("#result-alternative")).toHaveText("p = 0.40");
+  await expect(page.locator("#hypothesis-note")).toContainText("common success probability");
   await expect(page.locator("#fixed-sample-note")).toContainText("can inflate the false-alert rate");
   await expectCsvMatchesDesign(page, binomialExample);
 
@@ -86,10 +98,26 @@ test("runs the binomial preset and exports a lower-tail cutoff", async ({ page }
 
   await expect(page.locator("#minimum-sample-size")).toHaveText("35");
   await expect(page.locator("#reject-rule")).toContainText("X ≤ 23");
+  await expect(page.locator("#result-null")).toHaveText("H₀: p ≥ 0.80");
+  await expect(page.locator("#result-alternative")).toHaveText("p = 0.60");
   await expect(page.locator("#audit-body tr.first-meeting")).toContainText("X ≤ 23");
   await expectCsvMatchesDesign(page, {
     ...binomialExample, direction: "less", nullValue: "0.80", alternativeValue: "0.60",
   });
+});
+
+test("reports the whole-lot hypotheses for a custom lower-count design", async ({ page }) => {
+  await page.getByRole("radio", { name: "Lower count" }).check();
+  await page.locator("#population-size").fill("70");
+  await page.locator("#null-count").fill("000000000000000000000000000000000000000000021");
+  await page.locator("#alternative-count").fill("8");
+  await page.getByLabel("Maximum sample size").fill("70");
+  await page.getByRole("button", { name: "Calculate design" }).click();
+
+  await expect(page.locator("#result-null")).toHaveText("H₀: K ≥ 21");
+  await expect(page.locator("#result-alternative")).toHaveText("K = 8");
+  await expect(page.locator("#hypothesis-note")).toContainText("whole lot (N = 70)");
+  await expect(page.locator("#reject-rule")).toContainText("X ≤");
 });
 
 test("disables downloads for edited or invalid inputs until recalculation", async ({ page }) => {
@@ -156,29 +184,36 @@ test("selects the exact highest-power row for an unattained 100% target", async 
   });
 });
 
-test("exposes native radio selection and labels the selected audit row in forced colors", async ({ page }) => {
-  await page.emulateMedia({ forcedColors: "active" });
-  expect(await page.evaluate(() => matchMedia("(forced-colors: active)").matches)).toBe(true);
+for (const forcedColors of ["none", "active"]) {
+  test(`shows native radio indicators and supports keyboard selection with forced colors ${forcedColors}`, async ({ page }) => {
+    await page.emulateMedia({ forcedColors });
 
-  const finite = page.getByRole("radio", { name: "Finite population" });
-  const binomial = page.getByRole("radio", { name: "Binomial" });
-  const higher = page.getByRole("radio", { name: "Higher count" });
-  const lower = page.getByRole("radio", { name: "Lower count" });
-  for (const radio of [finite, binomial, higher, lower]) {
-    expect(await radio.evaluate((element) => {
-      const { opacity, appearance } = getComputedStyle(element);
-      return opacity === "1" && appearance !== "none" && element.getBoundingClientRect().width >= 12;
-    })).toBe(true);
-  }
-  await expect(finite).toBeChecked();
-  await expect(binomial).not.toBeChecked();
-  await expect(higher).toBeChecked();
-  await expect(lower).not.toBeChecked();
+    const finite = page.getByRole("radio", { name: "Finite population" });
+    const binomial = page.getByRole("radio", { name: "Binomial" });
+    const higher = page.getByRole("radio", { name: "Higher count" });
+    const lower = page.getByRole("radio", { name: "Lower count" });
+    for (const radio of [finite, binomial, higher, lower]) {
+      expect(await radio.evaluate((element) => {
+        const { opacity, appearance } = getComputedStyle(element);
+        return opacity === "1" && appearance !== "none" && element.getBoundingClientRect().width >= 12;
+      })).toBe(true);
+    }
+    await expect(finite).toBeChecked();
+    await expect(higher).toBeChecked();
+    await finite.press("ArrowRight");
+    await expect(binomial).toBeChecked();
+    await expect(binomial).toBeFocused();
+    await expect(finite).not.toBeChecked();
+    await higher.press("ArrowRight");
+    await expect(lower).toBeChecked();
+    await expect(lower).toBeFocused();
+    await expect(higher).not.toBeChecked();
 
-  const selected = page.getByRole("rowheader", { name: "47, selected design" });
-  await expect(selected.getByText("Selected", { exact: true })).toBeVisible();
-  await expect(page.locator("#audit-body").getByText("Selected", { exact: true })).toHaveCount(1);
-});
+    const selected = page.getByRole("rowheader", { name: "47, selected design" });
+    await expect(selected.getByText("Selected", { exact: true })).toBeVisible();
+    await expect(page.locator("#audit-body").getByText("Selected", { exact: true })).toHaveCount(1);
+  });
+}
 
 for (const probe of [
   { name: "near zero", nullValue: "0.000001", alternativeValue: "0.000002",

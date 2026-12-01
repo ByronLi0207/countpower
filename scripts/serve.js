@@ -2,10 +2,16 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 
 const port = Number(process.argv[2] ?? 4173);
+const project = process.argv[3];
 if (!Number.isInteger(port) || port < 0 || port > 65535) {
-  console.error("Usage: npm run serve -- [port from 0 to 65535, where 0 selects a free port]");
+  console.error("Usage: npm run serve -- [port from 0 to 65535, where 0 selects a free port] [project name]");
   process.exit(2);
 }
+if (project !== undefined && !/^[a-z0-9][a-z0-9._-]*$/i.test(project)) {
+  console.error("The project name must be a single URL path segment starting with a letter or digit.");
+  process.exit(2);
+}
+const mount = project === undefined ? "/" : `/${project}/`;
 
 const types = {
   "index.html": "text/html; charset=utf-8",
@@ -13,6 +19,7 @@ const types = {
   "ui.js": "text/javascript; charset=utf-8",
   "power.js": "text/javascript; charset=utf-8",
   "design-worker.js": "text/javascript; charset=utf-8",
+  "design-csv.js": "text/javascript; charset=utf-8",
 };
 
 const server = createServer(async (request, response) => {
@@ -22,7 +29,7 @@ const server = createServer(async (request, response) => {
   }
 
   const path = request.url.split("?")[0];
-  const file = path === "/" ? "index.html" : path.slice(1);
+  const file = path.startsWith(mount) ? path.slice(mount.length) || "index.html" : "";
   if (!Object.hasOwn(types, file)) {
     response.writeHead(404).end("File not found.\n");
     return;
@@ -46,5 +53,5 @@ server.on("error", (error) => {
   process.exitCode = 1;
 });
 server.listen(port, "127.0.0.1", () => {
-  console.log(`CountPower is available at http://127.0.0.1:${server.address().port}/`);
+  console.log(`CountPower is available at http://127.0.0.1:${server.address().port}${mount}`);
 });

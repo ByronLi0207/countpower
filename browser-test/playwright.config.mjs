@@ -1,6 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 
+const repoRoot = fileURLToPath(new URL("../", import.meta.url));
+
 export default defineConfig({
   testDir: ".",
   workers: 1,
@@ -15,9 +17,17 @@ export default defineConfig({
     { name: "firefox", testMatch: "engine-smoke.spec.mjs", use: { browserName: "firefox" } },
     { name: "webkit", testMatch: "engine-smoke.spec.mjs", use: { browserName: "webkit" } },
   ],
-  webServer: {
-    command: "node scripts/serve.js 0",
-    cwd: fileURLToPath(new URL("../", import.meta.url)),
-    wait: { stdout: /CountPower is available at http:\/\/127\.0\.0\.1:(?<countpower_test_port>\d+)\// },
-  },
+  webServer: [
+    {
+      command: "node scripts/serve.js 0",
+      cwd: repoRoot,
+      wait: { stdout: /CountPower is available at http:\/\/127\.0\.0\.1:(?<countpower_test_port>\d+)\// },
+    },
+    {
+      // A separate origin keeps site assets unavailable at root for the Pages smoke test.
+      command: "node scripts/serve.js 0 countpower",
+      cwd: repoRoot,
+      wait: { stdout: /CountPower is available at http:\/\/127\.0\.0\.1:(?<countpower_project_test_port>\d+)\/countpower\// },
+    },
+  ],
 });

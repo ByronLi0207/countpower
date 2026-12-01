@@ -59,24 +59,26 @@
               <input type="text" inputmode="numeric" id="population-size" value="120" autocomplete="off" required>
             </label>
             <div class="field-pair">
-              <label class="field" for="null-count">Null count <span class="symbol">K₀</span>
-                <input type="text" inputmode="numeric" id="null-count" value="12" autocomplete="off" required>
+              <label class="field" for="null-count">Null boundary <span class="symbol">K₀</span>
+                <input type="text" inputmode="numeric" id="null-count" value="12" autocomplete="off" aria-describedby="whole-lot-hint" required>
               </label>
-              <label class="field" for="alternative-count">Alternative count <span class="symbol">K₁</span>
-                <input type="text" inputmode="numeric" id="alternative-count" value="24" autocomplete="off" required>
+              <label class="field" for="alternative-count">Planning alternative <span class="symbol">K₁</span>
+                <input type="text" inputmode="numeric" id="alternative-count" value="24" autocomplete="off" aria-describedby="whole-lot-hint" required>
               </label>
             </div>
+            <p class="hint" id="whole-lot-hint">Enter success counts for the whole lot. K₁ is the count used to calculate power.</p>
           </div>
 
           <div class="model-fields" id="binomial-fields" hidden>
             <div class="field-pair">
-              <label class="field" for="null-probability">Null probability <span class="symbol">p₀</span>
-                <input type="text" inputmode="decimal" id="null-probability" value="0.20" autocomplete="off" required>
+              <label class="field" for="null-probability">Null boundary <span class="symbol">p₀</span>
+                <input type="text" inputmode="decimal" id="null-probability" value="0.20" autocomplete="off" aria-describedby="binomial-probability-hint" required>
               </label>
-              <label class="field" for="alternative-probability">Alternative probability <span class="symbol">p₁</span>
-                <input type="text" inputmode="decimal" id="alternative-probability" value="0.40" autocomplete="off" required>
+              <label class="field" for="alternative-probability">Planning alternative <span class="symbol">p₁</span>
+                <input type="text" inputmode="decimal" id="alternative-probability" value="0.40" autocomplete="off" aria-describedby="binomial-probability-hint" required>
               </label>
             </div>
+            <p class="hint" id="binomial-probability-hint">Enter success probabilities. p₁ is the probability used to calculate power.</p>
           </div>
 
           <div class="field-pair">
@@ -137,8 +139,19 @@
             <button class="quiet-button" id="show-audit-row" type="button" hidden>View in audit</button>
           </div>
           <div class="decision-notes">
+            <dl class="hypotheses">
+              <div>
+                <dt>Composite null</dt>
+                <dd id="result-null"></dd>
+              </div>
+              <div>
+                <dt>Planning alternative</dt>
+                <dd id="result-alternative"></dd>
+              </div>
+            </dl>
+            <p class="hint" id="hypothesis-note"></p>
             <p class="hint" id="fixed-sample-note">Choose the sample size before observing outcomes and apply its cutoff once. Checking cutoffs repeatedly as data accumulate can inflate the false-alert rate.</p>
-            <p class="hint" id="inspection-context" hidden>For this inspection, the null allows at most 12 defective items. Attained α is the modeled false-alert probability at 12. Power is the probability of flagging a lot with 24 defective items. Follow your formal lot-release procedure.</p>
+            <p class="hint" id="inspection-context" hidden>For this inspection, attained α is the modeled false-alert probability and power is the probability of flagging the assumed alternative lot. Follow your formal lot-release procedure.</p>
           </div>
           <div class="chart-block">
             <div class="chart-heading">
@@ -165,6 +178,10 @@
         <button type="button" class="outline-button" id="download-csv" disabled>Download CSV</button>
       </div>
       <p class="stale-note" id="audit-stale-note" hidden>Inputs changed. Calculate the design to update these results.</p>
+      <div class="audit-overflow" id="audit-overflow" hidden>
+        <p class="audit-verdict" id="audit-selected-verdict"></p>
+        <p class="hint" id="audit-overflow-note">Swipe or use the arrow keys to see all columns.</p>
+      </div>
       <div class="table-frame" id="audit-table-frame" role="region" aria-labelledby="audit-heading" tabindex="0" hidden>
         <table>
           <caption class="visually-hidden">Power and attained alpha at each candidate sample size</caption>
