@@ -27,6 +27,19 @@ test("fits the chart and scrolls the audit independently at phone width", async 
   await expect.poll(() => audit.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.scrollX)).toBe(0);
 
+  const horizontalOffset = await audit.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth;
+    return element.scrollLeft;
+  });
+  const size = page.getByLabel("Jump to sample size");
+  await size.fill("90");
+  await size.press("Enter");
+  const candidate = page.locator("#audit-row-90");
+  await expect(candidate).toBeFocused();
+  await expect(candidate).toBeInViewport();
+  expect(await audit.evaluate((element) => element.scrollLeft)).toBe(horizontalOffset);
+  expect(await page.evaluate(() => window.scrollX)).toBe(0);
+
   await page.setViewportSize({ width: 900, height: 800 });
   await expect(page.locator("#audit-overflow-note")).toBeHidden();
   await expect(audit).not.toHaveAttribute("aria-describedby", /audit-overflow-note/);

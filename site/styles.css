@@ -267,6 +267,9 @@ fieldset .hint { margin-top: .38rem; }
 .audit { margin-block: 1.1rem 0; }
 .audit .panel-heading { margin-bottom: .8rem; }
 .audit .hint { margin-top: .35rem; }
+.audit-jump-form { gap: .3rem; margin-bottom: .65rem; }
+.audit-jump-controls, .audit-jump-controls .field { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.audit-jump-controls input { width: 4.6rem; min-height: 36px; margin: 0; font-size: 1rem; }
 .audit-overflow {
   display: flex;
   flex-wrap: wrap;
@@ -289,7 +292,7 @@ thead th { position: sticky; top: 0; background: #f7f4fb; color: var(--muted); f
 tbody th { font-weight: 650; }
 tbody th, tbody td { border-top: 1px solid var(--line); }
 .selected-design th, .selected-design td { background: var(--accent-soft); }
-.selected-design:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.audit tbody tr:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .audit-selection { margin-inline-start: .38rem; color: var(--accent-deep); font-size: .71rem; }
 .met-target { color: var(--green); font-weight: 650; }
 

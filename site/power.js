@@ -1,4 +1,4 @@
-export const ENGINE_VERSION = "0.2.1";
+export const ENGINE_VERSION = "0.2.2";
 export const MAX_SAMPLE_SIZE = 500;
 export const MAX_POPULATION_SIZE = 1_000_000;
 

@@ -18,7 +18,11 @@ const downloadButton = field("download-csv");
 const saveButton = field("save-design");
 const designFileInput = field("design-file");
 const designFileError = field("design-file-error");
-const auditJump = field("show-audit-row");
+const selectedAuditJump = field("show-audit-row");
+const auditJumpForm = field("audit-jump-form");
+const auditSampleSize = field("audit-sample-size");
+const auditSampleJump = field("jump-to-sample");
+const auditJumpError = field("audit-jump-error");
 const auditFrame = field("audit-table-frame");
 const auditOverflow = field("audit-overflow");
 const auditVerdict = field("audit-selected-verdict");
@@ -110,14 +114,21 @@ function clearError() {
   invalid?.removeAttribute("aria-errormessage");
 }
 
-function updateSaveAvailability() {
-  saveButton.disabled = downloadButton.disabled || activeDesignFile !== null || !calculationStatus.hidden;
+function clearAuditJumpError() {
+  auditJumpError.hidden = true;
+  auditSampleSize.removeAttribute("aria-invalid");
+}
+
+function updateResultControls() {
+  const unavailable = downloadButton.disabled || activeDesignFile !== null || !calculationStatus.hidden;
+  saveButton.disabled = auditSampleSize.disabled = auditSampleJump.disabled = unavailable;
+  if (unavailable) clearAuditJumpError();
 }
 
 function clearDesignFileRead() {
   activeDesignFile = null;
   designFileError.hidden = true;
-  updateSaveAvailability();
+  updateResultControls();
 }
 
 function showDesignFileError(reason) {
@@ -130,22 +141,22 @@ function showPreviousResults(message) {
   staleNote.textContent = auditStaleNote.textContent = message;
   staleNote.hidden = auditStaleNote.hidden = !currentDesign;
   downloadButton.disabled = true;
-  updateSaveAvailability();
-  auditJump.hidden = true;
+  updateResultControls();
+  selectedAuditJump.hidden = true;
 }
 
 function enableCurrentResultActions() {
   staleNote.hidden = auditStaleNote.hidden = true;
   downloadButton.disabled = false;
-  updateSaveAvailability();
-  auditJump.hidden = false;
+  updateResultControls();
+  selectedAuditJump.hidden = false;
 }
 
 function setCalculationPending(pending) {
   calculationStatus.hidden = !pending;
   calculateButton.setAttribute("aria-disabled", String(pending));
   calculateLabel.textContent = pending ? calculationStatus.textContent : idleCalculateLabel;
-  updateSaveAvailability();
+  updateResultControls();
 }
 
 function stopCalculation() {
@@ -186,7 +197,7 @@ async function openDesignFile() {
   }
   activeDesignFile = file;
   designFileError.hidden = true;
-  updateSaveAvailability();
+  updateResultControls();
 
   let settings;
   try {
@@ -268,10 +279,10 @@ function renderAudit() {
     const tr = document.createElement("tr");
     const isSelected = row.sampleSize === selected.sampleSize;
     tr.id = "audit-row-" + row.sampleSize;
+    tr.tabIndex = -1;
     if (isSelected) {
       tr.classList.add("selected-design");
       if (firstMeeting) tr.classList.add("first-meeting");
-      tr.tabIndex = -1;
       tr.setAttribute("aria-describedby", auditVerdict.id);
     }
     const th = document.createElement("th");
@@ -300,6 +311,9 @@ function renderAudit() {
     tableRows.append(tr);
   }
   field("audit-body").replaceChildren(tableRows);
+  auditSampleSize.placeholder = rows.length === 1 ? "1" : "1–" + rows.length;
+  field("audit-sample-range").textContent = rows.length === 1 ? "Sample size 1." : "Sample sizes 1 to " + rows.length + ".";
+  auditJumpForm.hidden = false;
   auditVerdict.textContent = "n = " + selected.sampleSize + " · " + targetVerdict(selected);
   auditFrame.hidden = false;
   auditFrame.scrollTop = auditFrame.scrollLeft = 0;
@@ -308,6 +322,15 @@ function renderAudit() {
     + (firstMeeting
       ? " The first sample size meeting the target is marked Selected."
       : " No candidate met the target. The earliest sample size with the highest power is marked Selected.");
+}
+
+function focusAuditRow(sampleSize) {
+  const row = field("audit-row-" + sampleSize);
+  row.focus({ preventScroll: true });
+  const rowTop = row.getBoundingClientRect().top - auditFrame.getBoundingClientRect().top;
+  const centerOffset = (auditFrame.clientHeight - row.offsetHeight) / 2;
+  auditFrame.scrollTop += rowTop - centerOffset;
+  auditFrame.scrollIntoView({ block: "center", inline: "nearest" });
 }
 
 function renderResults(inspectionExample) {
@@ -349,7 +372,6 @@ function renderResults(inspectionExample) {
   field("result-content").hidden = false;
   field("result-placeholder").hidden = true;
   enableCurrentResultActions();
-  field("design-data").textContent = JSON.stringify(currentDesign);
   renderChart();
   renderAudit();
 }
@@ -474,10 +496,26 @@ saveButton.addEventListener("click", () => {
   const json = stringifyDesignSettings(currentDesign.settings);
   downloadFile(json, "application/json", "countpower-design.json");
 });
-auditJump.addEventListener("click", () => {
-  const row = field("audit-row-" + selectedRow(currentDesign).sampleSize);
-  row.focus({ preventScroll: true });
-  row.scrollIntoView({ block: "center", inline: "nearest" });
+selectedAuditJump.addEventListener("click", () => {
+  if (!selectedAuditJump.hidden) focusAuditRow(selectedRow(currentDesign).sampleSize);
+});
+auditSampleSize.addEventListener("input", clearAuditJumpError);
+auditJumpForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (auditSampleJump.disabled) return;
+  const text = auditSampleSize.value.trim();
+  const size = Number(text);
+  const maximum = currentDesign.rows.length;
+  if (!/^\d+$/.test(text) || size < 1 || size > maximum) {
+    auditJumpError.textContent = maximum === 1 ? "Enter sample size 1."
+      : "Enter a whole-number sample size from 1 to " + maximum + ".";
+    auditJumpError.hidden = false;
+    auditSampleSize.setAttribute("aria-invalid", "true");
+    auditSampleSize.focus();
+    return;
+  }
+  clearAuditJumpError();
+  focusAuditRow(size);
 });
 
 let chartWidth;

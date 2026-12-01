@@ -396,11 +396,46 @@ test("replays the same lower-count lot audit after normalizing leading-zero inte
   expect(replayCsv(designPath)).toBe(originalCsv);
 });
 
+test("jumps to a candidate by keyboard within the current audit range", async ({ page }) => {
+  const size = page.getByLabel("Jump to sample size");
+  const error = page.getByRole("alert");
+  await expect(size).toHaveAccessibleDescription("Sample sizes 1 to 120.");
+  for (const invalid of ["", "0", "48.5", "121"]) {
+    await size.fill(invalid);
+    await size.press("Enter");
+    await expect(error).toHaveText("Enter a whole-number sample size from 1 to 120.");
+    await expect(size).toBeFocused();
+    await expect(size).toHaveAttribute("aria-invalid", "true");
+  }
+
+  await size.fill("48");
+  await size.press("Enter");
+  const candidate = page.locator("#audit-row-48");
+  await expect(candidate).toBeFocused();
+  await expect(candidate).toBeInViewport();
+  await expect(candidate).toHaveCSS("outline-style", "solid");
+  await expect(error).toBeHidden();
+  await page.getByRole("button", { name: "View in audit" }).press("Enter");
+  await expect(page.locator("#audit-row-47")).toBeFocused();
+
+  await page.getByRole("radio", { name: "Binomial" }).check();
+  await page.getByLabel("Maximum sample size").fill("500");
+  await page.getByRole("button", { name: "Calculate design" }).click();
+  await expect(size).toHaveAccessibleDescription("Sample sizes 1 to 500.");
+  await size.fill("501");
+  await size.press("Enter");
+  await expect(error).toContainText("1 to 500");
+  await size.fill("500");
+  await size.press("Enter");
+  await expect(page.locator("#audit-row-500")).toBeFocused();
+});
+
 test("disables downloads for edited or invalid inputs until recalculation", async ({ page }) => {
   const download = page.getByRole("button", { name: "Download CSV" });
   const save = page.getByRole("button", { name: "Save design JSON" });
   const calculate = page.getByRole("button", { name: "Calculate design" });
   const maximum = page.getByLabel("Maximum sample size");
+  const jump = page.getByRole("button", { name: "Jump", exact: true });
   const error = page.getByRole("alert");
 
   await expect(download).toBeEnabled();
@@ -412,6 +447,7 @@ test("disables downloads for edited or invalid inputs until recalculation", asyn
   await expect(page.locator("#show-audit-row")).toBeHidden();
   await expect(download).toBeDisabled();
   await expect(save).toBeDisabled();
+  await expect(jump).toBeDisabled();
   await calculate.click();
 
   await expect(error).toBeVisible();
@@ -430,6 +466,7 @@ test("disables downloads for edited or invalid inputs until recalculation", asyn
   await expect(page.locator("#audit-body tr")).toHaveCount(60);
   await expect(download).toBeEnabled();
   await expect(save).toBeEnabled();
+  await expect(jump).toBeEnabled();
 });
 
 test("selects the exact highest-power row for an unattained 100% target", async ({ page }) => {
@@ -634,12 +671,14 @@ test("ignores duplicate pending settings and keeps the matching audit if a retry
 
   const calculate = page.locator("#run-design");
   const save = page.getByRole("button", { name: "Save design JSON" });
+  const jump = page.getByRole("button", { name: "Jump", exact: true });
   const resultStatus = page.locator("#result-status");
   const auditJump = page.getByRole("button", { name: "View in audit" });
   await calculate.click();
   await expect(calculate).toHaveAccessibleName("Calculating design…");
   await expect(calculate).toBeDisabled();
   await expect(save).toBeDisabled();
+  await expect(jump).toBeDisabled();
   await expect(resultStatus).toHaveText("Calculating design…");
   await page.locator("#design-form").dispatchEvent("submit", { cancelable: true });
   await page.getByRole("button", { name: "Load example" }).click();
@@ -650,6 +689,7 @@ test("ignores duplicate pending settings and keeps the matching audit if a retry
   await expect(calculate).toHaveText(/Calculate design/);
   await expect(calculate).toBeEnabled();
   await expect(save).toBeEnabled();
+  await expect(jump).toBeEnabled();
   await expect(page.locator("#stale-note")).toBeHidden();
   await expect(page.locator("#audit-stale-note")).toBeHidden();
   await expectCsvMatchesDesign(page, finiteExample);

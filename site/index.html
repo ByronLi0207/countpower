@@ -190,6 +190,16 @@
         </div>
       </div>
       <p class="stale-note" id="audit-stale-note" hidden>Inputs changed. Calculate the design to update these results.</p>
+      <form class="audit-jump-form" id="audit-jump-form" novalidate hidden>
+        <div class="audit-jump-controls">
+          <label class="field" for="audit-sample-size">Jump to sample size
+            <input id="audit-sample-size" type="text" inputmode="numeric" autocomplete="off" aria-describedby="audit-sample-range" aria-errormessage="audit-jump-error" required disabled>
+          </label>
+          <button class="outline-button" id="jump-to-sample" type="submit" disabled>Jump</button>
+        </div>
+        <span class="visually-hidden" id="audit-sample-range"></span>
+        <p class="form-error" id="audit-jump-error" role="alert" hidden></p>
+      </form>
       <div class="audit-overflow" id="audit-overflow" hidden>
         <p class="audit-verdict" id="audit-selected-verdict"></p>
         <p class="hint" id="audit-overflow-note">Swipe or use the arrow keys to see all columns.</p>
@@ -235,7 +245,6 @@
     <span>CountPower</span>
     <a href="#main">Back to calculator <span aria-hidden="true">↑</span></a>
   </footer>
-  <script type="application/json" id="design-data">{}</script>
   <script>
     window.addEventListener("load", function () {
       var startup = document.getElementById("startup-status");
