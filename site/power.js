@@ -142,14 +142,9 @@ function roundedToEndpoint(value, numerator, denominator) {
   return (value === 0 && numerator !== 0n) || (value === 1 && numerator !== denominator);
 }
 
-/**
- * Evaluate inclusive, nonrandomized one-sided rejection rules for n = 1..max.
- * Pass decimal strings to preserve the intended alpha, power and probabilities.
- * Best power uses exact comparisons and keeps the earliest sample size on a tie.
- */
-export function analyzeDesign({
+function prepareDesign({
   model, direction, nullValue, alternativeValue, populationSize, alpha, targetPower, maxSampleSize,
-}, { includeAlphaComparison = false } = {}) {
+}) {
   if (model !== "binomial" && model !== "hypergeometric") {
     throw inputError("model", "Choose a binomial or hypergeometric model.");
   }
@@ -199,7 +194,22 @@ export function analyzeDesign({
     nullDistribution = (n) => binomial(n, nullRate);
     alternativeDistribution = (n) => binomial(n, alternativeRate);
   }
+  return { reverse, finiteLot, population, maxN, level, target, nullDistribution, alternativeDistribution };
+}
 
+/** Validate design inputs without evaluating the sample-size scan. */
+export function validateDesignSettings(settings) {
+  prepareDesign(settings);
+}
+
+/**
+ * Evaluate inclusive, nonrandomized one-sided rejection rules for n = 1..max.
+ * Pass decimal strings to preserve the intended alpha, power and probabilities.
+ * Best power uses exact comparisons and keeps the earliest sample size on a tie.
+ */
+export function analyzeDesign(settings, { includeAlphaComparison = false } = {}) {
+  const { reverse, finiteLot, population, maxN, level, target, nullDistribution, alternativeDistribution } =
+    prepareDesign(settings);
   const rows = [];
   let bestPower = null;
   let bestPowerFraction = null;

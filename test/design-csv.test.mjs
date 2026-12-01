@@ -44,21 +44,20 @@ test("the CSV records exact alpha equality and requires comparison metadata", ()
   assert.throws(() => serializeDesignCsv(settings, analyzeDesign(settings)), /exact attained-alpha comparison/);
 });
 
-test("the CSV trims whitespace from validated decimal and integer strings", () => {
+test("the CSV canonicalizes validated integers and preserves decimal precision", () => {
   const settings = {
-    model: "hypergeometric", direction: "less", populationSize: "60", nullValue: "18",
-    alternativeValue: "8", alpha: "0.05", targetPower: "0.80", maxSampleSize: "2",
+    model: "hypergeometric", direction: "less", populationSize: 60, nullValue: 18,
+    alternativeValue: 8, alpha: "0.050", targetPower: "0.80", maxSampleSize: 2,
   };
   const padded = {
-    ...settings, populationSize: "\r\n60\t", nullValue: "\t18\n", alternativeValue: "\n8\r\n",
-    alpha: " \n0.05\n", targetPower: "\r0.80 ", maxSampleSize: " 2\r\n",
+    ...settings, populationSize: "\r\n060\t", nullValue: "\t018\n", alternativeValue: "\n008\r\n",
+    alpha: " \n0.050\n", targetPower: "\r0.80 ", maxSampleSize: " 002\r\n",
   };
   const options = { includeAlphaComparison: true };
+  const csv = serializeDesignCsv(padded, analyzeDesign(padded, options));
 
-  assert.equal(
-    serializeDesignCsv(padded, analyzeDesign(padded, options)),
-    serializeDesignCsv(settings, analyzeDesign(settings, options)),
-  );
+  assert.equal(csv, serializeDesignCsv(settings, analyzeDesign(settings, options)));
+  assert.match(csv.split("\r\n")[1], /^hypergeometric,less,60,18,8,0\.050,0\.80,2,/);
 });
 
 test("the CSV leaves the binomial population size empty", () => {
@@ -92,6 +91,20 @@ test("the custom CLI replays the saved lower-count example as versioned CSV", ()
   assert.equal(selected[header.indexOf("first_meeting")], "true");
 });
 
+test("the custom CLI replays the saved binomial response example", () => {
+  const { status, stdout, stderr } = runCustomDesign("examples/custom-binomial.json");
+  assert.equal(status, 0, stderr);
+  const [header, ...rows] = stdout.trimEnd().split("\r\n").map((line) => line.split(","));
+  const selected = rows.find((row) => row[header.indexOf("selected_design")] === "true");
+
+  assert.equal(rows.length, 120);
+  assert.equal(selected[header.indexOf("population_size")], "");
+  assert.equal(selected[header.indexOf("sample_size")], "35");
+  assert.equal(selected[header.indexOf("critical_count")], "12");
+  assert.equal(selected[header.indexOf("comparison")], ">=");
+  assert.equal(selected[header.indexOf("first_meeting")], "true");
+});
+
 test("the custom CLI requires exactly one settings file", () => {
   for (const args of [[], ["first.json", "second.json"]]) {
     const { status, stdout, stderr } = runCustomDesign(...args);
@@ -106,6 +119,7 @@ test("the custom CLI reports file, JSON and validation errors on stderr", (t) =>
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const settingsFile = join(temp, "invalid.json");
   const settings = JSON.parse(read("../examples/custom-design.json"));
+  const { populationSize, ...withoutPopulation } = settings;
 
   const missing = runCustomDesign(settingsFile);
   assert.equal(missing.status, 1);
@@ -117,7 +131,10 @@ test("the custom CLI reports file, JSON and validation errors on stderr", (t) =>
     ["null", /JSON object/],
     ["[]", /JSON object/],
     ["42", /JSON object/],
-    ["{}", /Choose a binomial or hypergeometric model/],
+    ["{}", /missing.*model/i],
+    [JSON.stringify({ ...settings, alhpa: "0.05" }), /unknown.*alhpa/i],
+    [JSON.stringify(withoutPopulation), /missing.*populationSize/i],
+    [JSON.stringify({ ...settings, model: "binomial" }), /unknown.*populationSize/i],
     [JSON.stringify({ ...settings, maxSampleSize: 61 }), /Maximum sample size must be an integer from 1 to 60/],
   ]) {
     writeFileSync(settingsFile, contents);

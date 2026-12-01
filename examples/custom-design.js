@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { serializeDesignCsv } from "../site/design-csv.js";
+import { parseDesignSettings } from "../site/design-settings.js";
 import { analyzeDesign } from "../site/power.js";
 
 const args = process.argv.slice(2);
@@ -9,10 +10,7 @@ if (args.length !== 1) {
 } else {
   const [settingsFile] = args;
   try {
-    const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
-    if (settings === null || typeof settings !== "object" || Array.isArray(settings)) {
-      throw new TypeError("The settings file must contain a JSON object.");
-    }
+    const settings = parseDesignSettings(readFileSync(settingsFile, "utf8"));
     const design = analyzeDesign(settings, { includeAlphaComparison: true });
     process.stdout.write(serializeDesignCsv(settings, design));
   } catch (error) {

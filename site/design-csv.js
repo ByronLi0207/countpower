@@ -12,9 +12,12 @@ const headers = [
 export function serializeDesignCsv(settings, { rows, firstMeeting, bestPower }) {
   const selected = firstMeeting ?? bestPower;
   const rejectionComparison = settings.direction === "greater" ? ">=" : "<=";
+  const finiteLot = settings.model === "hypergeometric";
   const exportedSettings = [
-    settings.model, settings.direction, settings.model === "hypergeometric" ? settings.populationSize : "",
-    settings.nullValue, settings.alternativeValue, settings.alpha, settings.targetPower, settings.maxSampleSize,
+    settings.model, settings.direction, finiteLot ? Number(settings.populationSize) : "",
+    finiteLot ? Number(settings.nullValue) : settings.nullValue,
+    finiteLot ? Number(settings.alternativeValue) : settings.alternativeValue,
+    settings.alpha, settings.targetPower, Number(settings.maxSampleSize),
   ].map((value) => typeof value === "string" ? value.trim() : value);
   const data = rows.map((row) => {
     if (typeof row.achievedAlphaBelowNominal !== "boolean") {
