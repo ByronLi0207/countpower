@@ -77,8 +77,10 @@ function safeFilename(path, label) {
 }
 
 // Publication placeholders are permitted in old revisions and in contributor instructions.
+const requiredPublicationFiles = ["README.md", "LICENSE", "CITATION.cff"];
 const placeholder = /^(?:\{\{[A-Z_]+\}\}|<(?:(?:github|repo)[_-])?(?:author|owner|username)>|(?:your|replace[-_]with)[_-](?:(?:github|repo)[_-])?(?:author|owner|username|name)|your[-_]org)$/i;
 const githubOwner = /(?<![\w.-])(?:github\.com[/:]|github:)(\{\{[A-Z_]+\}\}|<[^>\r\n]+>|[\w-]+)\/[^\s/]+|(?:https?:\/\/)(\{\{[A-Z_]+\}\}|<[^>\r\n]+>|[\w-]+)\.github\.io\b/gi;
+const repositoryPlaceholder = /^(?:owner|user|username|org|organization|repo|repository|project|placeholder|change[-_]?me|(?:your|example|placeholder|replace[-_]with)[-_](?:(?:github|repo)[-_])?(?:owner|user|username|org|organization|repo|repository|project|name))$/i;
 
 function hasPlaceholderLink(text) {
   const decoded = text.replace(/%(?:7b|7d|3c|3e)/gi, (value) => decodeURIComponent(value));
@@ -89,26 +91,81 @@ function isPlaceholder(value) {
   return placeholder.test(value.trim().replace(/^["']|["']$/g, "").replaceAll(" ", "_"));
 }
 
+function cffScalar(value) {
+  const scalar = value.replace(/(?:^|[ \t]+)#.*$/, "").trim();
+  if (/^(?:null|true|false|~)$/i.test(scalar)) return "";
+  return scalar.replace(/^(["'])(.*)\1$/, "$2");
+}
+
+function hasCffAuthors(text) {
+  // Inspect the root authors block, using the CFF file's block sequence layout.
+  const headers = [...text.matchAll(/^(?:authors|"authors"|'authors')[ \t]*:[ \t]*([^\r\n]*)/gm)];
+  if (headers.length !== 1 || !/^(?:#.*)?$/.test(headers[0][1])) return false;
+  const body = text.slice(headers[0].index + headers[0][0].length);
+  const lines = [];
+  for (const line of body.split(/\r?\n/)) {
+    if (/^[ \t]*(?:#|$)/.test(line)) continue;
+    if (!/^(?: |-(?: +|$))/.test(line)) break;
+    lines.push(line);
+  }
+  const indent = lines[0]?.match(/^( *)-(?: +|$)/)?.[1];
+  if (indent === undefined) return false;
+  const entries = lines.join("\n").split(new RegExp(`^(?=${indent}-(?: +|$))`, "m"));
+  return entries.every((entry) => {
+    const [firstLine, ...rest] = entry.split("\n");
+    const marker = firstLine.match(/^ *- */)[0];
+    const continuation = " ".repeat(Math.max(indent.length + 2, marker.length));
+    const fields = [firstLine.slice(marker.length), ...rest.filter((line) => line.startsWith(continuation))
+      .map((line) => line.slice(continuation.length))];
+    return fields.some((line) => {
+      const name = line.match(/^(?:family-names|given-names|name):[ \t]*(.*)$/)?.[1] ?? "";
+      return /\p{L}/u.test(cffScalar(name));
+    });
+  });
+}
+
+function isCanonicalRepositoryUrl(url) {
+  const match = url.match(/^https:\/\/github\.com\/([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\/([A-Za-z0-9_.-]+)$/);
+  if (!match) return false;
+  const [, owner, repository] = match;
+  return owner.length <= 39 && repository.length <= 100 && repository !== "." && repository !== ".." &&
+    !/\.git$/i.test(repository) && ![owner, repository].some((part) => repositoryPlaceholder.test(part));
+}
+
 function checkPublication(text, path, label) {
   const reportIf = (rule, condition) => {
     if (condition) report(label, `unresolved publication placeholder in ${rule}`);
   };
+  const checkAttribution = (rule, hasPlaceholder, populated) => {
+    if (hasPlaceholder) reportIf(rule, true);
+    else if (!populated) report(label, `missing publication ${rule}`);
+  };
   if (path === "LICENSE") {
-    const lines = text.matchAll(/^Copyright +(?:\(c\) +)?[\d, -]+ +([^\r\n]+)$/gim);
-    reportIf("copyright holder", [...lines].some(([, value]) => isPlaceholder(value)));
+    const holders = [...text.matchAll(/^Copyright +(?:\(c\) +)?\d{4}(?: *[-,] *\d{4})*(?: +([^\r\n]*))?\r?$/gim)];
+    checkAttribution("copyright holder", holders.some(([, name]) => isPlaceholder(name ?? "")),
+      holders.length > 0 && holders.every(([, name]) => /\p{L}/u.test(name ?? "")));
   }
   if (path === "CITATION.cff") {
     const authors = text.matchAll(/^[ \t]*(?:- +)?(?:family-names|given-names|name|alias):[ \t]*([^#\r\n]+)/gim);
     const links = text.matchAll(/^[ \t]*(?:- +)?(?:repository(?:-code|-artifact)?|url):[ \t]*([^#\r\n]+)/gim);
-    reportIf("citation author", [...authors].some(([, value]) => isPlaceholder(value)));
+    checkAttribution("citation author", [...authors].some(([, value]) => isPlaceholder(value)), hasCffAuthors(text));
     reportIf("citation link", [...links].some(([, value]) => hasPlaceholderLink(value)));
+    const repositories = [...text.matchAll(/^(?:repository-code|"repository-code"|'repository-code')[ \t]*:[ \t]*([^\r\n]*)/gm)];
+    if (repositories.length === 0) {
+      report(label, "missing publication repository-code with a canonical GitHub URL");
+    } else if (repositories.length !== 1 || !isCanonicalRepositoryUrl(cffScalar(repositories[0][1]))) {
+      report(label, "repository-code must contain exactly one canonical GitHub URL (https://github.com/OWNER/REPO)");
+    }
   }
   if (path === "README.md") {
     const links = text.matchAll(/(?:\]\(|<(?=https?:\/\/)|\bhref=["']|^(?:[ \t]*(?:\[[^\[\]\r\n]+\]:|git clone +)|(?=https?:\/\/)))([^\r\n]+)/gim);
     reportIf("repository or demo link", [...links].some(([, value]) => hasPlaceholderLink(value)));
     const citation = text.split(/^#{1,6} +(?:Cite|Citation|Citing CountPower|How to cite) *\r?$/im)[1] ?? "";
     const body = citation.split(/^#{1,6} /m)[0];
-    reportIf("citation author", /^[ \t]*(?:>[ \t]*|[-*] +)?[`*_]*(?:\{\{[A-Z_]+\}\}|<[^>\r\n]+>|Your Name)(?=[`*_ .,(]|$)/im.test(body));
+    const placeholderAuthor = /^[ \t]*(?:>[ \t]*|[-*] +)?[`*_]*(?:\{\{[A-Z_]+\}\}|<[^>\r\n]+>|Your Name)(?=[`*_ .,(]|$)/im;
+    const authors = [...body.matchAll(/^[ \t]*(?:>[ \t]*|[-*] +)?[`*_]*([^\r\n]+?)\.[ \t]+\(\d{4}[a-z]?\)\./gim)];
+    checkAttribution("citation author", placeholderAuthor.test(body) || authors.some(([, name]) => isPlaceholder(name)),
+      authors.some(([, name]) => /\p{L}/u.test(name)));
   }
   if (path === "package.json") {
     const { author, contributors, maintainers, repository, homepage, bugs } = JSON.parse(text);
@@ -139,6 +196,7 @@ function scanData(data, path, label, active = false) {
     ++images;
     const error = pngError(data);
     if (error) report(label, error);
+    if (publication && active && requiredPublicationFiles.includes(path)) report(label, "expected a publication metadata text file");
     return;
   }
   ++textFiles;
@@ -153,6 +211,11 @@ function scanData(data, path, label, active = false) {
 
 function scanWorkingTree() {
   const paths = new Set(records(git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"])));
+  if (publication) {
+    for (const path of requiredPublicationFiles) {
+      if (!paths.has(path)) report(path, "missing publication metadata file");
+    }
+  }
   let number = 0;
   for (const path of paths) {
     const location = `Working tree file #${++number}`;

@@ -12,6 +12,14 @@ const publicEmail = ["12345+contributor", "users.noreply.github.com"].join("@");
 const privateEmail = ["private.person", "mail.invalid"].join("@");
 const secondEmail = ["private.committer", "mail.invalid"].join("@");
 const token = `ghp_${"a".repeat(36)}`;
+const repositoryUrl = "https://github.com/research-tools/countpower";
+const citationAuthors = 'authors:\n  - family-names: "Public Contributor"\n';
+
+function writePublicationMetadata(repo) {
+  repo.write("README.md", "# CountPower\n\n## Cite\n\n`Public Contributor. (2026). CountPower.`\n");
+  repo.write("LICENSE", "MIT License\n\nCopyright (c) 2026 Public Contributor\n");
+  repo.write("CITATION.cff", `${citationAuthors}repository-code: "${repositoryUrl}"\n`);
+}
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "countpower-release-test-"));
@@ -70,6 +78,7 @@ test("release and publication scans require full repository history", (t) => {
 test("the release scan accepts reserved and public noreply identities", (t) => {
   const repo = fixture(t);
   repo.env.GIT_AUTHOR_EMAIL = publicEmail;
+  writePublicationMetadata(repo);
   repo.write("CONTRIBUTING.md", "Replace {{AUTHOR}} and {{GITHUB_USER}} before publishing.\n");
   repo.commit("Document the publication placeholders");
   for (const args of [[], ["--publication"]]) {
@@ -206,13 +215,13 @@ test("the release scan checks staged contents separately from the worktree", (t)
   assert.equal(result.output.includes(sample), false);
 });
 
-test("publication mode blocks only active author and repository owner placeholders", (t) => {
+test("publication mode blocks active author and repository owner placeholders", (t) => {
   const repo = fixture(t);
   const repository = ["https://github.com/", "{{GITHUB_USER}}", "/countpower"].join("");
   repo.write("README.md", `# CountPower\n\n[Repository](${repository})\n\n## Cite\n\n` +
     "`{{AUTHOR}}. (2026). CountPower [Computer software].`\n");
   repo.write("LICENSE", "MIT License\n\nCopyright (c) 2026 {{AUTHOR}}\n");
-  repo.write("CITATION.cff", 'authors:\n  - family-names: "{{AUTHOR}}"\n');
+  repo.write("CITATION.cff", `authors:\n  - family-names: "{{AUTHOR}}"\nrepository-code: "${repository}"\n`);
   repo.write("package.json", JSON.stringify({ repository: { url: repository } }));
   repo.write("CONTRIBUTING.md", "Replace {{AUTHOR}} and {{GITHUB_USER}} before publishing.\n");
   repo.commit("Add publication fields");
@@ -227,11 +236,93 @@ test("publication mode blocks only active author and repository owner placeholde
   assert.match(strict.output, /README\.md.*publication placeholder in citation author/i);
   assert.match(strict.output, /README\.md.*publication placeholder in repository or demo link/i);
 
+  writePublicationMetadata(repo);
   repo.write("README.md", "# CountPower\n\n## Cite\n\nPublic Contributor. (2026). CountPower.\n\n" +
     `## Development\n\nA former placeholder was \`${repository}\`.\n`);
-  repo.write("LICENSE", "MIT License\n\nCopyright (c) 2026 Public Contributor\n");
-  repo.write("CITATION.cff", 'authors:\n  - family-names: "Public Contributor"\n');
   repo.write("package.json", JSON.stringify({ repository: "github:public-contributor/countpower" }));
   const ready = repo.scan("--publication");
   assert.equal(ready.status, 0, ready.output);
+});
+
+test("publication mode rejects missing attribution fields and repository-code", (t) => {
+  const repo = fixture(t);
+  repo.write("README.md", "# CountPower\n\n## Cite\n\nSee [CITATION.cff](CITATION.cff).\n");
+  repo.write("LICENSE", "MIT License\n\nCopyright (c) 2026  \n");
+  repo.write("CITATION.cff", `title: CountPower\nurl: ${repositoryUrl}\n`);
+  const normal = repo.scan();
+  assert.equal(normal.status, 0, normal.output);
+
+  const strict = repo.scan("--publication");
+  assert.equal(strict.status, 1, strict.output);
+  assert.match(strict.output, /README\.md.*missing.*citation author/i);
+  assert.match(strict.output, /LICENSE.*missing.*copyright holder/i);
+  assert.match(strict.output, /CITATION\.cff.*missing.*citation author/i);
+  assert.match(strict.output, /CITATION\.cff.*missing.*repository-code/i);
+  assert.match(strict.output, /Total findings: 4/);
+});
+
+test("publication mode rejects removed metadata files", (t) => {
+  const repo = fixture(t);
+  repo.git("rm", "--quiet", "README.md");
+  const strict = repo.scan("--publication");
+  assert.equal(strict.status, 1, strict.output);
+  for (const path of [/README\.md/, /LICENSE/, /CITATION\.cff/]) {
+    assert.match(strict.output, new RegExp(`${path.source}.*missing`, "i"));
+  }
+});
+
+test("publication mode requires a name for every CFF author", (t) => {
+  const repo = fixture(t);
+  writePublicationMetadata(repo);
+  for (const authors of [
+    "authors: []\n",
+    'authors:\n  - name: ""\n    alias: Writer\n',
+    `${citationAuthors}  - affiliation: CountPower\n`,
+    "authors:\n  - family-names: null\n",
+    "preferred-citation:\n  authors:\n    - name: Public Contributor\n",
+    `${citationAuthors}'authors': []\n`,
+  ]) {
+    repo.write("CITATION.cff", `${authors}repository-code: ${repositoryUrl}\n`);
+    const strict = repo.scan("--publication");
+    assert.equal(strict.status, 1, strict.output);
+    assert.match(strict.output, /CITATION\.cff.*missing.*citation author/i);
+  }
+});
+
+test("publication mode requires exactly one canonical GitHub repository-code URL", (t) => {
+  const repo = fixture(t);
+  writePublicationMetadata(repo);
+  const invalid = [
+    '""',
+    repositoryUrl.replace("https:", "http:"),
+    repositoryUrl.replace("github.com", "github.example"),
+    repositoryUrl.replace("research-tools/", ""),
+    repositoryUrl.replace("research-tools", "OWNER"),
+    repositoryUrl.replace("countpower", "REPO"),
+    repositoryUrl.replace("countpower", "your-repo-name"),
+    repositoryUrl.replace("research-tools", "research--tools"),
+    repositoryUrl.replace("github.com", `demo${"@"}github.com`),
+    `" ${repositoryUrl} "`,
+    `${repositoryUrl}/tree/main`,
+    `${repositoryUrl}.git`,
+    `${repositoryUrl}?tab=readme`,
+    `${repositoryUrl}#readme`,
+    `${repositoryUrl}\n'repository-code': ${repositoryUrl}`,
+  ];
+  for (const value of invalid) {
+    repo.write("CITATION.cff", `${citationAuthors}repository-code: ${value}\n`);
+    const strict = repo.scan("--publication");
+    assert.equal(strict.status, 1, `Unexpectedly accepted ${value}\n${strict.output}`);
+    assert.match(strict.output, /CITATION\.cff.*repository-code.*canonical GitHub/i);
+  }
+});
+
+test("publication mode accepts populated attribution and a repository URL before Pages deployment", (t) => {
+  const repo = fixture(t);
+  writePublicationMetadata(repo);
+  repo.write("CITATION.cff", `${citationAuthors}  - name: Research Tools\n` +
+    `repository-code: '${repositoryUrl}' # Source repository\n`);
+  const strict = repo.scan("--publication");
+  assert.equal(strict.status, 0, strict.output);
+  assert.match(strict.output, /Total findings: 0/);
 });
