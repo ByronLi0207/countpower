@@ -128,8 +128,10 @@ legend { margin-bottom: .35rem; padding: 0; }
 }
 .segments label:hover { color: var(--accent-deep); }
 .segments label:has(input:checked) { color: var(--accent-deep); background: var(--accent-soft); box-shadow: 0 0 0 1px #e9dfff; }
-.segments label:has(input:focus-visible) { outline: 2px solid #8561e3; outline-offset: 1px; }
-.segments input:focus-visible { outline: none; }
+@supports selector(:has(input:focus-visible)) {
+  .segments label:has(input:focus-visible) { outline: 2px solid #8561e3; outline-offset: 1px; }
+  .segments input:focus-visible { outline: none; }
+}
 .model-fields { display: grid; gap: .8rem; }
 .model-fields .hint { margin-top: -.4rem; }
 .field-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .62rem; }

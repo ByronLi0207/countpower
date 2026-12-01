@@ -25,7 +25,7 @@
   <main class="shell" id="main">
     <div class="intro">
       <h1>Plan an exact count test</h1>
-      <p>Find the smallest sample that reaches your target power. See the rejection rule and its modeled probability under the null boundary and the alternative.</p>
+      <p>Plan a fixed-sample, one-sided test with up to 500 draws. Find the smallest sample size within your configured search that reaches your target power and see its rejection rule.</p>
     </div>
 
     <div class="workspace">
@@ -73,6 +73,7 @@
               </label>
             </div>
             <p class="hint" id="whole-lot-hint">The inspection example uses defective-item counts for the whole lot. K₁ is the count used to calculate power.</p>
+            <p class="hint">Follow your formal lot-release procedure.</p>
           </div>
 
           <div class="model-fields" id="binomial-fields" hidden>
@@ -159,7 +160,7 @@
             </dl>
             <p class="hint" id="hypothesis-note"></p>
             <p class="hint" id="fixed-sample-note">Choose the sample size before observing outcomes and apply its cutoff once. Checking cutoffs repeatedly as data accumulate can inflate the false-alert rate.</p>
-            <p class="hint" id="inspection-context" hidden>In the inspection example, attained α is the probability of falsely flagging the lot at K₀. Power is the probability of flagging a lot with K₁ defective items. Follow your formal lot-release procedure.</p>
+            <p class="hint" id="inspection-context" hidden>In the inspection example, attained α is the probability of falsely flagging the lot at K₀. Power is the probability of flagging a lot with K₁ defective items.</p>
           </div>
           <div class="chart-block">
             <div class="chart-heading">

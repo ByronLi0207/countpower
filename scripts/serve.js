@@ -18,6 +18,7 @@ const types = {
   "styles.css": "text/css; charset=utf-8",
   "ui.js": "text/javascript; charset=utf-8",
   "power.js": "text/javascript; charset=utf-8",
+  "power-chart.js": "text/javascript; charset=utf-8",
   "design-worker.js": "text/javascript; charset=utf-8",
   "design-csv.js": "text/javascript; charset=utf-8",
   "design-settings.js": "text/javascript; charset=utf-8",

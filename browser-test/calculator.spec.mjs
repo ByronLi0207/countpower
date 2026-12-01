@@ -69,6 +69,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("shows the finite-population preset and exports the complete engine audit", async ({ page }) => {
+  const intro = page.locator(".intro p");
+  await expect(intro).toContainText("fixed-sample, one-sided");
+  await expect(intro).toContainText("up to 500 draws");
+  await expect(intro).toContainText("smallest sample size within your configured search");
   await expect(page.getByRole("radio", { name: "Finite population" })).toBeChecked();
   await expect(page.locator("#minimum-sample-size")).toHaveText("47");
   await expect(page.locator("#achieved-power")).toHaveText(/^81\.20?%$/);
@@ -139,6 +143,9 @@ test("uses generic success counts when the inspection numbers are entered manual
   const loadExample = page.getByRole("button", { name: "Load example" });
   const rule = page.locator("#reject-rule");
   const context = page.locator("#inspection-context");
+  const caution = page.getByText("Follow your formal lot-release procedure.");
+  await expect(caution).toHaveCount(1);
+  await expect(caution).toBeVisible();
 
   for (const [id, intermediate, original] of [
     ["population-size", "121", "120"],
@@ -152,13 +159,16 @@ test("uses generic success counts when the inspection numbers are entered manual
     await expect(rule).toContainText("observed success count");
     await expect(page.locator("#hypothesis-note")).toContainText("successes in the whole lot (N = 120)");
     await expect(context).toBeHidden();
+    await expect(caution).toBeVisible();
     await expect(page.locator("#minimum-sample-size")).toHaveText("47");
     await loadExample.click();
     await expect(rule).toContainText("defective items");
   }
 
   await page.getByRole("radio", { name: "Binomial" }).check();
+  await expect(caution).toBeHidden();
   await page.getByRole("radio", { name: "Finite population" }).check();
+  await expect(caution).toBeVisible();
   await calculate.click();
   await expect(rule).toContainText("observed success count");
   await expect(context).toBeHidden();
@@ -199,9 +209,11 @@ test("saves exact decimal settings and replays the same design in the CLI and br
 test("opens inspection settings with generic whole-lot success wording", async ({ page }) => {
   const contents = await readFile(await saveDesign(page), "utf8");
   expect(JSON.parse(contents)).toEqual({ schemaVersion: 1, ...finiteExample, nullValue: 12, alternativeValue: 24 });
+  await page.getByRole("radio", { name: "Binomial" }).check();
   await openDesign(page, contents);
   await expect(page.locator("#reject-rule")).toContainText("observed success count");
   await expect(page.locator("#inspection-context")).toBeHidden();
+  await expect(page.getByText("Follow your formal lot-release procedure.")).toBeVisible();
   await expect(page.locator("#minimum-sample-size")).toHaveText("47");
 });
 
@@ -209,6 +221,7 @@ test("keeps a matching result when a design file has invalid settings", async ({
   const settings = { ...finiteExample, nullValue: 12, alternativeValue: 24 };
   for (const [contents, error] of [
     ["{", /invalid json|valid json/i],
+    ["\ufeff\ufeff" + JSON.stringify(settings), /invalid json/i],
     [JSON.stringify({ ...settings, unexpected: true }), /unknown.*unexpected/i],
     [JSON.stringify({ ...settings, schemaVersion: 2 }), /unsupported design schema version/i],
     [JSON.stringify(settings).replace(/}$/, ',"\\u0061lpha":0.10}'), /duplicate.*alpha/i],
@@ -222,16 +235,16 @@ test("keeps a matching result when a design file has invalid settings", async ({
     await expect(page.getByRole("button", { name: "Save design JSON" })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Download CSV" })).toBeEnabled();
   }
-  await openDesign(page, JSON.stringify({ ...settings, maxSampleSize: 60 }));
+  await openDesign(page, "\ufeff" + JSON.stringify({ ...settings, maxSampleSize: 60 }));
   await expect(page.getByRole("alert")).toBeHidden();
   await expect(page.locator("#audit-body tr")).toHaveCount(60);
 });
 
 test("rejects a design over 16 KiB before reading it", async ({ page }) => {
   await page.evaluate(() => {
-    const readFile = File.prototype.text;
+    const readFile = File.prototype.arrayBuffer;
     window.designFileReads = 0;
-    File.prototype.text = function () {
+    File.prototype.arrayBuffer = function () {
       window.designFileReads += 1;
       return readFile.call(this);
     };
@@ -252,8 +265,8 @@ test("rejects a design over 16 KiB before reading it", async ({ page }) => {
 
 test("keeps later edits when a previously selected design finishes reading", async ({ page }) => {
   await page.evaluate(() => {
-    const readFile = File.prototype.text;
-    File.prototype.text = async function () {
+    const readFile = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
       const contents = await readFile.call(this);
       return new Promise((resolve) => { window.finishDesignRead = () => resolve(contents); });
     };
@@ -450,6 +463,22 @@ test("selects the exact highest-power row for an unattained 100% target", async 
   await expectCsvMatchesDesign(page, {
     ...binomialExample, nullValue: "0", alternativeValue: "0.5", targetPower: "1", maxSampleSize: 100,
   });
+});
+
+test("keeps radio focus visible without parent-selector styles", async ({ page }) => {
+  await page.evaluate(() => {
+    // Simulate dropping the CSS rules that depend on :has() in an older browser.
+    const [sheet] = document.styleSheets;
+    for (let index = sheet.cssRules.length - 1; index >= 0; index -= 1) {
+      if (sheet.cssRules[index].cssText.includes(".segments label:has(")) sheet.deleteRule(index);
+    }
+  });
+
+  await page.getByRole("radio", { name: "Finite population" }).press("ArrowRight");
+  const binomial = page.getByRole("radio", { name: "Binomial" });
+  await expect(binomial).toBeFocused();
+  await expect(binomial).toBeChecked();
+  await expect(binomial).not.toHaveCSS("outline-style", "none");
 });
 
 for (const forcedColors of ["none", "active"]) {
