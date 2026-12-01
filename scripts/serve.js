@@ -2,8 +2,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 
 const port = Number(process.argv[2] ?? 4173);
-if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  console.error("Usage: npm run serve -- [port from 1 to 65535]");
+if (!Number.isInteger(port) || port < 0 || port > 65535) {
+  console.error("Usage: npm run serve -- [port from 0 to 65535, where 0 selects a free port]");
   process.exit(2);
 }
 
@@ -45,5 +45,5 @@ server.on("error", (error) => {
   process.exitCode = 1;
 });
 server.listen(port, "127.0.0.1", () => {
-  console.log(`CountPower is available at http://127.0.0.1:${port}/`);
+  console.log(`CountPower is available at http://127.0.0.1:${server.address().port}/`);
 });

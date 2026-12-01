@@ -12,6 +12,10 @@
     "demo": "node examples/finite-lot.js",
     "serve": "node scripts/serve.js",
     "test": "node --test",
+    "test:browser": "playwright test --config browser-test/playwright.config.mjs",
     "check:release": "node scripts/check-release.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
   }
 }
