@@ -96,7 +96,9 @@
           <p class="hint maximum-hint" id="maximum-hint">Search from 1 to this limit, up to 500 or the population size.</p>
 
           <p id="form-error" class="form-error" role="alert" hidden></p>
-          <button class="primary-button" id="run-design" type="submit">Calculate design <span aria-hidden="true">→</span></button>
+          <button class="primary-button" id="run-design" type="submit">
+            <span id="calculate-label">Calculate design</span> <span aria-hidden="true">→</span>
+          </button>
           <p class="privacy-note">Calculations run in your browser.</p>
         </form>
       </section>
@@ -134,17 +136,20 @@
             <p id="reject-rule"></p>
             <button class="quiet-button" id="show-audit-row" type="button" hidden>View in audit</button>
           </div>
-          <p class="hint inspection-context" id="inspection-context" hidden>For this inspection, the null allows at most 12 defective items. Attained α is the modeled false-alert probability at 12. Power is the probability of flagging a lot with 24 defective items. Follow your formal lot-release procedure. If the actual sample size changes, recheck the rejection cutoff and power.</p>
+          <div class="decision-notes">
+            <p class="hint" id="fixed-sample-note">Choose the sample size before observing outcomes and apply its cutoff once. Checking cutoffs repeatedly as data accumulate can inflate the false-alert rate.</p>
+            <p class="hint" id="inspection-context" hidden>For this inspection, the null allows at most 12 defective items. Attained α is the modeled false-alert probability at 12. Power is the probability of flagging a lot with 24 defective items. Follow your formal lot-release procedure.</p>
+          </div>
           <div class="chart-block">
             <div class="chart-heading">
-              <h3>Power by sample size</h3>
+              <h3 id="chart-heading">Power by sample size (rounded)</h3>
               <div class="chart-legend" aria-hidden="true">
                 <span><i class="legend-line"></i>Power</span>
                 <span><i class="legend-line target-line"></i>Target</span>
               </div>
             </div>
             <div id="power-chart" class="power-chart"></div>
-            <p class="hint chart-note" id="chart-note">Power can drop when the integer rejection cutoff changes.</p>
+            <p class="hint chart-note" id="chart-note">Rounding can make the lines appear to meet. The marker and audit show the exact target decision. Power can drop when the integer rejection cutoff changes.</p>
           </div>
         </div>
         <p class="visually-hidden" id="result-status" role="status"></p>

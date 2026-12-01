@@ -51,10 +51,11 @@ test("shows the finite-population preset and exports the complete engine audit",
   await expect(page.locator("#achieved-power")).toHaveText(/^81\.20?%$/);
   await expect(page.locator("#attained-alpha")).toHaveText("4.19%");
   await expect(page.locator("#reject-rule")).toContainText("X ≥ 8");
-  await expect(page.getByRole("img", { name: "Exact power by sample size" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Power by sample size (rounded)" })).toBeVisible();
+  await expect(page.locator(".chart-marker-label")).toHaveText("n = 47 · Target met");
   await expect(page.locator("#audit-body tr")).toHaveCount(120);
-  await expect(page.locator("#audit-body tr.first-meeting").getByRole("rowheader")).toHaveText("47");
-  await expect(page.locator("#audit-body tr.selected-design").getByRole("rowheader")).toHaveText("47");
+  await expect(page.locator("#audit-body tr.first-meeting").getByRole("rowheader")).toHaveAccessibleName("47, selected design");
+  await expect(page.locator("#fixed-sample-note")).toContainText("before observing outcomes");
 
   await page.locator("#show-audit-row").press("Enter");
   const firstMeetingRow = page.locator("#audit-row-47");
@@ -75,6 +76,7 @@ test("runs the binomial preset and exports a lower-tail cutoff", async ({ page }
   await expect(page.locator("#minimum-sample-size")).toHaveText("35");
   await expect(page.locator("#achieved-power")).toHaveText("80.48%");
   await expect(page.locator("#reject-rule")).toContainText("X ≥ 12");
+  await expect(page.locator("#fixed-sample-note")).toContainText("can inflate the false-alert rate");
   await expectCsvMatchesDesign(page, binomialExample);
 
   await page.getByRole("radio", { name: "Lower count" }).check();
@@ -135,10 +137,14 @@ test("selects the exact highest-power row for an unattained 100% target", async 
   await expect(page.locator("#achieved-power")).toHaveText("≈100%");
   await expect(page.locator("#audit-body tr").last()).toContainText("≈100%");
   await expect(page.locator("#audit-body tr.first-meeting")).toHaveCount(0);
-  const chart = page.getByRole("img", { name: "Exact power by sample size", exact: true });
-  await expect(chart).toHaveAccessibleDescription(/Highest power occurs at sample size 100/);
+  const chart = page.locator("#power-chart svg");
+  await expect(chart.locator(".chart-marker-label")).toHaveText("n = 100 · Target not met");
+  await expect(chart).toHaveAccessibleName("Power by sample size (rounded)");
+  await expect(chart).toHaveAccessibleDescription(/Highest power occurs at sample size 100.*Target not met/);
   await expect(chart.locator(".chart-marker")).toHaveAttribute("data-sample-size", "100");
-  await expect(chart.locator(".chart-marker-label")).toHaveText("Highest power · n = 100");
+  expect(await chart.locator(".chart-marker").getAttribute("cy")).toBe(
+    await chart.locator(".chart-target").getAttribute("y1"),
+  );
   const selectedRow = page.locator("#audit-body tr.selected-design");
   await expect(selectedRow.getByRole("rowheader")).toContainText("100");
   await expect(selectedRow).toHaveAttribute("id", "audit-row-100");
@@ -148,6 +154,30 @@ test("selects the exact highest-power row for an unattained 100% target", async 
   await expectCsvMatchesDesign(page, {
     ...binomialExample, nullValue: "0", alternativeValue: "0.5", targetPower: "1", maxSampleSize: 100,
   });
+});
+
+test("exposes native radio selection and labels the selected audit row in forced colors", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  expect(await page.evaluate(() => matchMedia("(forced-colors: active)").matches)).toBe(true);
+
+  const finite = page.getByRole("radio", { name: "Finite population" });
+  const binomial = page.getByRole("radio", { name: "Binomial" });
+  const higher = page.getByRole("radio", { name: "Higher count" });
+  const lower = page.getByRole("radio", { name: "Lower count" });
+  for (const radio of [finite, binomial, higher, lower]) {
+    expect(await radio.evaluate((element) => {
+      const { opacity, appearance } = getComputedStyle(element);
+      return opacity === "1" && appearance !== "none" && element.getBoundingClientRect().width >= 12;
+    })).toBe(true);
+  }
+  await expect(finite).toBeChecked();
+  await expect(binomial).not.toBeChecked();
+  await expect(higher).toBeChecked();
+  await expect(lower).not.toBeChecked();
+
+  const selected = page.getByRole("rowheader", { name: "47, selected design" });
+  await expect(selected.getByText("Selected", { exact: true })).toBeVisible();
+  await expect(page.locator("#audit-body").getByText("Selected", { exact: true })).toHaveCount(1);
 });
 
 for (const probe of [
@@ -255,4 +285,39 @@ test("keeps inputs editable while calculating and ignores a result for edited in
   await expect(pending).toBeHidden();
   await expect(page.locator("#audit-stale-note")).toBeHidden();
   await expect(download).toBeEnabled();
+});
+
+test("ignores duplicate pending settings and keeps the matching audit if a retry fails", async ({ page }) => {
+  await page.evaluate(() => {
+    window.retryAttempts = 0;
+    window.Worker = class {
+      constructor() {
+        window.retryAttempts += 1;
+        window.failRetry = () => this.onerror(new ErrorEvent("error"));
+      }
+      postMessage() {}
+      terminate() {}
+    };
+  });
+
+  const calculate = page.locator("#run-design");
+  const resultStatus = page.locator("#result-status");
+  const auditJump = page.getByRole("button", { name: "View in audit" });
+  await calculate.click();
+  await expect(calculate).toHaveAccessibleName("Calculating design…");
+  await expect(calculate).toBeDisabled();
+  await expect(resultStatus).toHaveText("Calculating design…");
+  await page.locator("#design-form").dispatchEvent("submit", { cancelable: true });
+  await page.getByRole("button", { name: "Load example" }).click();
+  expect(await page.evaluate(() => window.retryAttempts)).toBe(1);
+
+  await page.evaluate(() => window.failRetry());
+  await expect(page.getByRole("alert")).toContainText("previous result still matches these inputs");
+  await expect(calculate).toHaveText(/Calculate design/);
+  await expect(calculate).toBeEnabled();
+  await expect(page.locator("#stale-note")).toBeHidden();
+  await expect(page.locator("#audit-stale-note")).toBeHidden();
+  await expectCsvMatchesDesign(page, finiteExample);
+  await auditJump.click();
+  await expect(page.locator("#audit-row-47")).toBeFocused();
 });

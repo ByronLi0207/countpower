@@ -8,6 +8,9 @@ const downloadButton = field("download-csv");
 const auditJump = field("show-audit-row");
 const resultStatus = field("result-status");
 const calculationStatus = field("calculation-status");
+const calculateButton = field("run-design");
+const calculateLabel = field("calculate-label");
+const idleCalculateLabel = calculateLabel.textContent;
 const staleNote = field("stale-note");
 const auditStaleNote = field("audit-stale-note");
 const staleMessage = staleNote.textContent;
@@ -17,14 +20,16 @@ const percentFormats = Array.from({ length: 9 }, (_, index) => new Intl.NumberFo
 const requestedPercentFormat = percentFormats.at(-1);
 const svgNamespace = "http://www.w3.org/2000/svg";
 let currentDesign = null;
+let currentSettingsKey = null;
 let activeWorker = null;
+let pendingSettingsKey = null;
 
 const selectedRow = ({ firstMeeting, bestPower }) => firstMeeting ?? bestPower;
 
 function designFields(model) {
   const kind = model === "hypergeometric" ? "count" : "probability";
   return {
-    populationSize: field("population-size"),
+    ...(model === "hypergeometric" ? { populationSize: field("population-size") } : {}),
     nullValue: field("null-" + kind),
     alternativeValue: field("alternative-" + kind),
     alpha: field("alpha"),
@@ -59,10 +64,23 @@ function showPreviousResults(message) {
   auditJump.hidden = true;
 }
 
+function enableCurrentResultActions() {
+  staleNote.hidden = auditStaleNote.hidden = true;
+  downloadButton.disabled = false;
+  auditJump.hidden = false;
+}
+
+function setCalculationPending(pending) {
+  calculationStatus.hidden = !pending;
+  calculateButton.setAttribute("aria-disabled", String(pending));
+  calculateLabel.textContent = pending ? calculationStatus.textContent : idleCalculateLabel;
+}
+
 function stopCalculation() {
   activeWorker?.terminate();
   activeWorker = null;
-  calculationStatus.hidden = true;
+  pendingSettingsKey = null;
+  setCalculationPending(false);
 }
 
 function markStale() {
@@ -139,6 +157,7 @@ function renderChart() {
 
   const { rows, firstMeeting, settings } = currentDesign;
   const selected = selectedRow(currentDesign);
+  const verdict = selected.meetsTarget ? "Target met" : "Target not met";
   const target = Number(settings.targetPower);
   const targetLabel = requestedPercentFormat.format(target);
   const max = settings.maxSampleSize;
@@ -156,12 +175,14 @@ function renderChart() {
     "aria-labelledby": "chart-title",
     "aria-describedby": "chart-description",
   });
+  const selection = firstMeeting
+    ? "The first sample size to reach the " + targetLabel + " target is " + selected.sampleSize + ". "
+    : "No sample reaches the " + targetLabel + " target through sample size " + max
+      + ". Highest power occurs at sample size " + selected.sampleSize + ". ";
   svg.append(
-    chartElement("title", { id: "chart-title" }, "Exact power by sample size"),
-    chartElement("desc", { id: "chart-description" }, firstMeeting
-      ? "The curve first reaches the " + targetLabel + " target at sample size " + firstMeeting.sampleSize + ". Values are listed in the audit table."
-      : "No sample reaches the " + targetLabel + " target through sample size " + max
-        + ". Highest power occurs at sample size " + selected.sampleSize + ". Values are listed in the audit table.")
+    chartElement("title", { id: "chart-title" }, field("chart-heading").textContent),
+    chartElement("desc", { id: "chart-description" }, selection
+      + "The marker reports the exact decision. " + verdict + ". Values are listed in the audit table.")
   );
 
   const drawLine = (x1, y1, x2, y2, className) => {
@@ -197,13 +218,11 @@ function renderChart() {
     cx: markerX, cy: markerY, r: 5, class: "chart-marker",
     "data-sample-size": selected.sampleSize,
   }));
-  if (!firstMeeting) {
-    const labelX = Math.max(left + 65, Math.min(markerX, right - 65));
-    const labelY = markerY < top + 18 ? markerY + 17 : markerY - 10;
-    svg.append(chartElement("text", {
-      x: labelX, y: labelY, "text-anchor": "middle", class: "chart-marker-label",
-    }, "Highest power · n = " + selected.sampleSize));
-  }
+  const labelX = Math.max(left + 67, Math.min(markerX, right - 67));
+  const labelY = markerY < top + 18 ? markerY + 17 : markerY - 10;
+  svg.append(chartElement("text", {
+    x: labelX, y: labelY, "text-anchor": "middle", class: "chart-marker-label",
+  }, "n = " + selected.sampleSize + " · " + verdict));
   chart.replaceChildren(svg);
 }
 
@@ -213,8 +232,9 @@ function renderAudit() {
   const tableRows = document.createDocumentFragment();
   for (const row of rows) {
     const tr = document.createElement("tr");
+    const isSelected = row.sampleSize === selected.sampleSize;
     tr.id = "audit-row-" + row.sampleSize;
-    if (row.sampleSize === selected.sampleSize) {
+    if (isSelected) {
       tr.classList.add("selected-design");
       if (firstMeeting) tr.classList.add("first-meeting");
       tr.tabIndex = -1;
@@ -222,7 +242,13 @@ function renderAudit() {
     const th = document.createElement("th");
     th.scope = "row";
     th.textContent = row.sampleSize;
-    if (row.sampleSize === selected.sampleSize) th.setAttribute("aria-label", row.sampleSize + ", selected design");
+    if (isSelected) {
+      th.setAttribute("aria-label", row.sampleSize + ", selected design");
+      const label = document.createElement("span");
+      label.className = "audit-selection";
+      label.textContent = "Selected";
+      th.append(label);
+    }
     tr.append(th);
     const cells = [
       rejectionEvent(row.criticalCount, settings.direction),
@@ -244,8 +270,8 @@ function renderAudit() {
   field("probability-note").hidden = false;
   field("audit-caption").textContent = rows.length + (rows.length === 1 ? " candidate checked." : " candidates checked.")
     + (firstMeeting
-      ? " The first meeting the target is highlighted."
-      : " No candidate met the target. The earliest sample size with the highest power is highlighted.");
+      ? " The first sample size meeting the target is marked Selected."
+      : " No candidate met the target. The earliest sample size with the highest power is marked Selected.");
 }
 
 function renderResults() {
@@ -276,18 +302,17 @@ function renderResults() {
       + " target. Highest power occurs at sample size " + selected.sampleSize + ".";
   field("result-content").hidden = false;
   field("result-placeholder").hidden = true;
-  staleNote.hidden = auditStaleNote.hidden = true;
-  downloadButton.disabled = false;
-  auditJump.hidden = false;
+  enableCurrentResultActions();
   field("design-data").textContent = JSON.stringify(currentDesign);
   renderChart();
   renderAudit();
 }
 
-function showCalculationError(error, inputs) {
+function showCalculationError(error, inputs, matchesCurrent) {
   resultStatus.textContent = "";
-  showPreviousResults(staleMessage);
-  errorMessage.textContent = error.message;
+  if (matchesCurrent) enableCurrentResultActions();
+  else showPreviousResults(staleMessage);
+  errorMessage.textContent = error.message + (matchesCurrent ? " The previous result still matches these inputs." : "");
   errorMessage.hidden = false;
   const input = inputs[error.field];
   if (input) {
@@ -302,12 +327,6 @@ function showCalculationError(error, inputs) {
 }
 
 function runDesign() {
-  clearError();
-  stopCalculation();
-  showPreviousResults("Showing previous results while the design is calculated.");
-  field("result-placeholder").hidden = true;
-  calculationStatus.hidden = false;
-  resultStatus.textContent = calculationStatus.textContent;
   const model = form.elements.model.value;
   const inputs = designFields(model);
   const settings = {
@@ -315,31 +334,44 @@ function runDesign() {
     direction: form.elements.direction.value,
     ...Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()])),
   };
+  const settingsKey = JSON.stringify(settings);
+  if (settingsKey === pendingSettingsKey) return;
+
+  const matchesCurrent = settingsKey === currentSettingsKey;
+  clearError();
+  stopCalculation();
+  if (matchesCurrent) enableCurrentResultActions();
+  else showPreviousResults("Showing previous results while the design is calculated.");
+  field("result-placeholder").hidden = true;
+  setCalculationPending(true);
+  resultStatus.textContent = calculationStatus.textContent;
   const workerError = { message: "The calculation could not start or finish. Try again." };
   try {
     const worker = new Worker(new URL("./design-worker.js", import.meta.url), { type: "module" });
     activeWorker = worker;
+    pendingSettingsKey = settingsKey;
     worker.onmessage = ({ data: { result, error } }) => {
       if (activeWorker !== worker) return;
       stopCalculation();
       if (error) {
-        showCalculationError(error, inputs);
+        showCalculationError(error, inputs, matchesCurrent);
         return;
       }
       settings.maxSampleSize = Number(settings.maxSampleSize);
       settings.populationSize = model === "hypergeometric" ? Number(settings.populationSize) : null;
       currentDesign = { settings, ...result };
+      currentSettingsKey = settingsKey;
       renderResults();
     };
     worker.onerror = () => {
       if (activeWorker !== worker) return;
       stopCalculation();
-      showCalculationError(workerError, inputs);
+      showCalculationError(workerError, inputs, matchesCurrent);
     };
     worker.postMessage(settings);
   } catch {
     stopCalculation();
-    showCalculationError(workerError, inputs);
+    showCalculationError(workerError, inputs, matchesCurrent);
   }
 }
 
