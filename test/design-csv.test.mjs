@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -138,17 +138,33 @@ test("the custom CLI does not include filenames or source excerpts in JSON synta
   assert.equal(stderr, "Invalid JSON in the settings file.\n");
 });
 
-test("the custom CLI reports file, JSON and validation errors on stderr", (t) => {
+test("the custom CLI identifies file-read failures without exposing file paths", (t) => {
+  const temp = mkdtempSync(join(tmpdir(), "countpower-custom-design-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const pathErrors = [
+    [join(temp, "missing-design.json"), "Settings file not found (ENOENT). Check the path."],
+    [temp, "The settings path points to a directory (EISDIR). Supply a JSON file."],
+  ];
+  if (process.platform !== "win32" && process.getuid() !== 0) {
+    const deniedPath = join(temp, "unreadable-design.json");
+    writeFileSync(deniedPath, "synthetic design excerpt", "utf8");
+    chmodSync(deniedPath, 0o000);
+    pathErrors.push([deniedPath, "Permission denied while reading the settings file (EACCES)."]);
+  }
+  for (const [path, message] of pathErrors) {
+    const { status, stdout, stderr } = runCustomDesign(path);
+    assert.equal(status, 1);
+    assert.equal(stdout, "");
+    assert.equal(stderr, message + "\n");
+  }
+});
+
+test("the custom CLI reports JSON and validation errors on stderr", (t) => {
   const temp = mkdtempSync(join(tmpdir(), "countpower-custom-design-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const settingsFile = join(temp, "invalid.json");
   const settings = JSON.parse(read("../examples/custom-design.json"));
   const { populationSize, ...withoutPopulation } = settings;
-
-  const missing = runCustomDesign(settingsFile);
-  assert.equal(missing.status, 1);
-  assert.equal(missing.stdout, "");
-  assert.match(missing.stderr, /invalid\.json/);
 
   for (const [contents, message] of [
     ["{", /Invalid JSON/],
