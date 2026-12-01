@@ -3,6 +3,6 @@ message: "If you use CountPower, please cite this software."
 type: software
 title: CountPower
 authors:
-  - family-names: "{{AUTHOR}}"
+  - family-names: "ByronLi0207"
 version: 0.2.2
 license: MIT

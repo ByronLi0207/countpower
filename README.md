@@ -124,7 +124,7 @@ The linked capability descriptions were checked on December 1, 2026.
 
 ## Cite
 
-`{{AUTHOR}}. (2026). CountPower (version 0.2.2) [Computer software].`
+`ByronLi0207. (2026). CountPower (version 0.2.2) [Computer software].`
 
 Citation metadata is provided in [CITATION.cff](CITATION.cff). Code and examples are available under the [MIT License](LICENSE).
 
