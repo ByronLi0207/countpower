@@ -90,6 +90,10 @@ For the 47-item inspection row, the following probabilities are shown to six dec
 
 | CSV fields | Meaning | Inspection row |
 | --- | --- | --- |
+| `model`, `direction` | Sampling distribution and the direction of the point alternative from the null boundary. The models are `binomial` and `hypergeometric`. Directions are `greater` and `less`. | `hypergeometric`, `greater` |
+| `population_size` | Total items in a finite lot. This field is blank for binomial designs. | `120` |
+| `null_value`, `alternative_value` | Null boundary and planning alternative. These are whole-lot success counts for a hypergeometric design and success probabilities from 0 to 1 for a binomial design. | `12`, `24` |
+| `max_sample_size` | Highest candidate sample size included in the audit. | `120` |
 | `sample_size`, `comparison`, `critical_count` | Sample size and inclusive rejection rule. Blank comparison and cutoff mean the rejection region is empty. | `47`, `>=`, `8` |
 | `nominal_alpha`, `target_power` | Requested thresholds. | `0.05`, `0.80` |
 | `attained_alpha`, `power` | Modeled rejection probabilities at the null boundary and alternative. | `0.041919`, `0.812032` |
@@ -98,6 +102,21 @@ For the 47-item inspection row, the following probabilities are shown to six dec
 | `attained_alpha_rounded_endpoint`, `power_rounded_endpoint` | True if conversion to a JavaScript number rounded a probability strictly between zero and one to either endpoint. On-screen percent formatting is separate. | `false`, `false` |
 | `engine_version`, `csv_schema_version` | Version of the calculation engine and version of the CSV field layout. Earlier exports without the version columns predate schema 1. | `0.1.0`, `1` |
 | `attained_alpha_comparison` | Exact comparison to the nominal alpha, recorded as `below` or `equal` before conversion to a numeric CSV value. | `below` |
+
+## Replaying a saved design
+
+Run `node examples/custom-design.js examples/custom-design.json > custom-design.csv`
+from the project root. The command reads a JSON object and writes the versioned
+CSV. It validates settings with `analyzeDesign` and uses the browser's CSV
+serializer. Keep decimals such as `"0.05"` in strings to preserve the exact
+decimal intent. Use integers for lot size, lot counts, and the search bound.
+
+The [saved example](../examples/custom-design.json) specifies a finite lot of
+60, a lower alternative, 18 marked items at the null boundary, 8 at the
+planning alternative, and a search through 45 draws. Alpha is 0.05 and target
+power is 0.80. The first qualifying row has n = 25 and rejects at a count of
+4 or fewer. Base R gives attained alpha of about 0.041246 and power of about
+0.815910 with `phyper(4, 18, 42, 25)` and `phyper(4, 8, 52, 25)`.
 
 ## Binomial response example
 

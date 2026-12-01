@@ -6,7 +6,7 @@ CountPower is a browser calculator for exact one-sided power and minimum sample 
 
 ![CountPower running the finite-lot example with the selected 47-item row highlighted in the audit. The attained alpha is 4.19% and power is 81.20%.](docs/countpower.png)
 
-When planning a binary-outcome study or a finite-lot inspection, a single sample-size estimate can hide a change in the rejection threshold. CountPower shows the cutoff, attained significance level, and power at every candidate sample size. The plot marks the selected design, and the full search is available as a CSV. The calculator runs locally without an account, API key, runtime dependencies, or external data.
+When planning a binary-outcome study or a finite-lot inspection, a single sample-size estimate can hide a change in the rejection threshold. CountPower shows the cutoff, attained significance level, and power at every candidate sample size. The plot marks the selected design, and the full search is available as a CSV. The calculator uses no third-party runtime packages or external data.
 
 ## Run the calculator locally
 
@@ -16,7 +16,9 @@ Use Node.js 22 or newer. If you are on GitHub, use the repository's **Code** men
 npm run serve
 ```
 
-Open `http://127.0.0.1:4173/` to load the default design. If port 4173 is busy, run `npm run serve -- 0` and open the URL printed by the server. Serving the calculator and running the example work from an extracted ZIP. The [release checks](CONTRIBUTING.md) require Git and a checkout with history. The calculator can also be hosted from the static `site/` directory.
+Open `http://127.0.0.1:4173/` to load the default design. If port 4173 is busy, run `npm run serve -- 0` and open the URL printed by the server. The local server and command-line examples work from an extracted ZIP. The [release checks](CONTRIBUTING.md) require Git and a checkout with history.
+
+For static hosting, serve the `site/` directory over HTTP or HTTPS and open it in a browser with BigInt, module workers, and ResizeObserver. Node.js runs the local server, CLI, and tests.
 
 ## Verify a local copy
 
@@ -39,7 +41,7 @@ Playwright is a browser-test dependency. See [browser setup](CONTRIBUTING.md#bro
 
 ## One-command example
 
-From the repository root, run `npm run demo`. In this example you inspect a simple random sample from a lot of 120 items, without replacement. The null hypothesis allows at most 12 defective items in the lot. Plan for 24 defective items as the alternative, a significance level of 0.05, and target power of 0.80.
+From the repository root, run `npm run demo`. In this example you inspect a simple random sample from a lot of 120 items, without replacement. The null hypothesis allows at most 12 defective items in the lot. Plan for 24 defective items as the alternative, a significance level of 0.05, and target power of 0.80. The browser opens with this inspection example loaded. Editing its model, direction, or lot parameters switches the results to generic success counts.
 
 ```text
 Finite-lot inspection: 120 items, null boundary 12 defective, alternative 24 defective
@@ -59,6 +61,19 @@ In the browser, select a model and direction, enter the null boundary and point 
 
 To regenerate the worked audit from the command line, run `node examples/finite-lot.js --csv`. The browser and CLI use the same serializer. Each row records the engine and CSV schema versions.
 
+### Replay a custom design
+
+Keep your design inputs in JSON and use decimal strings for probabilities and thresholds. Run the saved example from the project root:
+
+```sh
+node examples/custom-design.js examples/custom-design.json > custom-design.csv
+```
+
+This lower-tail finite-lot design compares a null boundary of 18 marked items
+with an alternative of 8 in a lot of 60. The first qualifying sample size is
+**25**, with rejection at **4 or fewer** marked items. The CLI uses the same
+engine and CSV serializer as the browser. [Saved design inputs](examples/custom-design.json) · [Input and CSV field guide](docs/method.md#replaying-a-saved-design)
+
 ### Binomial example
 
 Suppose a team measures whether invitees respond within seven days, with one independent trial per invitee. Set the null boundary at a 20% response rate and plan for 40%, an illustrative improvement large enough to matter to the team. Choose **Binomial**, then **Load example** for these settings. At alpha 0.05 and target power 0.80, the earliest qualifying design is **35 invitees** and rejects the null of at most 20% if **12 or more** respond. This gives about 3.44% attained alpha at 20% and 80.48% power at 40%. [Binomial design notes](docs/method.md#binomial-response-example)
@@ -77,6 +92,7 @@ For example, a binomial test with a null probability of 0.05, an alternative of 
 - Enter probabilities as decimals, such as `0.05` for 5%. Alpha is strictly between zero and one, and target power is greater than zero and may equal one. The point alternative must be strictly above the null boundary for a greater test or strictly below it for a less test.
 - The binomial model assumes independent trials with a common success probability. The hypergeometric model assumes a simple random sample without replacement from a known lot size and requires integer null and alternative success counts.
 - The search is capped at 500 draws, or the population size if smaller. A full-lot census is available for lots up to 500 items. Finite populations may contain up to 1,000,000 items. Probability inputs support up to 12 decimal places.
+- The calculator shows the current legal sample limit. The untouched default adjusts to fit a smaller lot. Use **Use limit** to set the search bound explicitly.
 - Rejection rules, target decisions, and power rankings use exact integer arithmetic. The plot uses rounded values, so the selected point can appear to reach the target line even when its exact power falls short. Use **Target met** on the chart or in the audit table for the exact verdict. A display of `≈0%` or `≈100%` identifies an interior probability that rounded to a binary64 endpoint. The CSV stores probabilities from 0 to 1, includes endpoint flags, and preserves the exact verdict in `meets_target`.
 
 ## Related tools

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep defect wording tied to the inspection preset and show a live legal sample limit, with an explicit action to use it.
+- Replay a saved design from JSON using the same engine and versioned CSV serializer as the browser.
+- Normalize validated CSV settings, add independent binomial sequence-enumeration tests, and document the remaining CSV input fields.
 - Show the numeric null and planning alternative beside the cutoff, and keep the selected target verdict visible when the audit scrolls horizontally.
 - Give checked radio options a visible indicator and document how changing the inspection cutoff affects power.
 - Share the browser and CLI CSV serializer, add engine and schema versions and the exact attained-alpha comparison, and make the worked audit reproducible with `--csv`.
