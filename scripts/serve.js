@@ -20,6 +20,8 @@ const types = {
   "power.js": "text/javascript; charset=utf-8",
   "design-worker.js": "text/javascript; charset=utf-8",
   "design-csv.js": "text/javascript; charset=utf-8",
+  "design-settings.js": "text/javascript; charset=utf-8",
+  "design-presets.js": "text/javascript; charset=utf-8",
 };
 
 const server = createServer(async (request, response) => {

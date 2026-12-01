@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { analyzeDesign, ENGINE_VERSION } from "../site/power.js";
 
@@ -17,8 +19,8 @@ async function expectCsvMatchesDesign(page, settings) {
   await page.getByRole("button", { name: "Download CSV" }).click();
   const download = await downloadEvent;
   expect(download.suggestedFilename()).toBe("countpower-design.csv");
-  const csv = (await readFile(await download.path(), "utf8")).trimEnd().replaceAll("\r\n", "\n");
-  const [header, ...records] = csv.split("\n").map((line) => line.split(","));
+  const csv = await readFile(await download.path(), "utf8");
+  const [header, ...records] = csv.trimEnd().split("\r\n").map((line) => line.split(","));
 
   expect(header).toEqual([
     "model", "direction", "population_size", "null_value", "alternative_value", "nominal_alpha",
@@ -39,6 +41,26 @@ async function expectCsvMatchesDesign(page, settings) {
     row.sampleSize === selected.sampleSize, ENGINE_VERSION, "1", row.achievedAlphaBelowNominal ? "below" : "equal",
   ].map(String)));
   return csv;
+}
+
+async function saveDesign(page) {
+  const downloadEvent = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save design JSON" }).click();
+  const download = await downloadEvent;
+  expect(download.suggestedFilename()).toBe("countpower-design.json");
+  return download.path();
+}
+
+async function openDesign(page, contents) {
+  const fileEvent = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Open design JSON" }).click();
+  const chooser = await fileEvent;
+  await chooser.setFiles({ name: "countpower-design.json", mimeType: "application/json", buffer: Buffer.from(contents) });
+}
+
+function replayCsv(designPath) {
+  const cli = fileURLToPath(new URL("../examples/custom-design.js", import.meta.url));
+  return execFileSync(process.execPath, [cli, designPath], { encoding: "utf8" });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -75,7 +97,7 @@ test("shows the finite-population preset and exports the complete engine audit",
 
   const actual = await expectCsvMatchesDesign(page, finiteExample);
   const worked = await readFile(new URL("../docs/inspection-example.csv", import.meta.url), "utf8");
-  expect(actual).toBe(worked.trimEnd().replaceAll("\r\n", "\n"));
+  expect(actual.trimEnd().replaceAll("\r\n", "\n")).toBe(worked.trimEnd().replaceAll("\r\n", "\n"));
 });
 
 test("uses generic success counts when the inspection numbers are entered manually", async ({ page }) => {
@@ -106,6 +128,91 @@ test("uses generic success counts when the inspection numbers are entered manual
   await calculate.click();
   await expect(rule).toContainText("observed success count");
   await expect(context).toBeHidden();
+});
+
+test("saves exact decimal settings and replays the same design in the CLI and browser", async ({ page }) => {
+  const settings = {
+    ...binomialExample, direction: "less", nullValue: "0.670012345678", alternativeValue: "0.4100",
+    alpha: "0.0300", targetPower: "0.7500", maxSampleSize: 50,
+  };
+  await page.getByRole("radio", { name: "Binomial" }).check();
+  await page.getByRole("radio", { name: "Lower count" }).check();
+  await page.locator("#null-probability").fill(settings.nullValue);
+  await page.locator("#alternative-probability").fill(settings.alternativeValue);
+  await page.getByLabel("Significance level").fill(settings.alpha);
+  await page.getByLabel("Target power").fill(settings.targetPower);
+  await page.getByLabel("Maximum sample size").fill(String(settings.maxSampleSize));
+  await page.getByRole("button", { name: "Calculate design" }).click();
+
+  const originalCsv = await expectCsvMatchesDesign(page, settings);
+  const designPath = await saveDesign(page);
+  const contents = await readFile(designPath, "utf8");
+  expect(JSON.parse(contents)).toEqual(settings);
+  expect(replayCsv(designPath)).toBe(originalCsv);
+
+  await page.getByRole("radio", { name: "Finite population" }).check();
+  await openDesign(page, contents);
+  await expect(page.getByRole("radio", { name: "Binomial" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Lower count" })).toBeChecked();
+  await expect(page.locator("#null-probability")).toHaveValue(settings.nullValue);
+  await expect(page.locator("#alternative-probability")).toHaveValue(settings.alternativeValue);
+  await expect(page.getByLabel("Significance level")).toHaveValue(settings.alpha);
+  await expect(page.getByLabel("Target power")).toHaveValue(settings.targetPower);
+  await expect(page.getByLabel("Maximum sample size")).toHaveValue("50");
+  expect(await expectCsvMatchesDesign(page, settings)).toBe(originalCsv);
+});
+
+test("opens inspection settings with generic whole-lot success wording", async ({ page }) => {
+  const contents = await readFile(await saveDesign(page), "utf8");
+  expect(JSON.parse(contents)).toEqual({ ...finiteExample, nullValue: 12, alternativeValue: 24 });
+  await openDesign(page, contents);
+  await expect(page.locator("#reject-rule")).toContainText("observed success count");
+  await expect(page.locator("#inspection-context")).toBeHidden();
+  await expect(page.locator("#minimum-sample-size")).toHaveText("47");
+});
+
+test("rejects malformed or unknown settings while preserving a matching result", async ({ page }) => {
+  const settings = { ...finiteExample, nullValue: 12, alternativeValue: 24 };
+  for (const [contents, error] of [
+    ["{", /invalid json|valid json/i],
+    [JSON.stringify({ ...settings, unexpected: true }), /unknown.*unexpected/i],
+    [JSON.stringify({ ...settings, maxSampleSize: 121 }), /maximum sample size/i],
+  ]) {
+    await openDesign(page, contents);
+    await expect(page.getByRole("alert")).toContainText(error);
+    await expect(page.locator("#minimum-sample-size")).toHaveText("47");
+    await expect(page.getByLabel("Maximum sample size")).toHaveValue("120");
+    await expect(page.getByRole("button", { name: "Save design JSON" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Download CSV" })).toBeEnabled();
+  }
+  await openDesign(page, JSON.stringify({ ...settings, maxSampleSize: 60 }));
+  await expect(page.getByRole("alert")).toBeHidden();
+  await expect(page.locator("#audit-body tr")).toHaveCount(60);
+});
+
+test("keeps later edits when a previously selected design finishes reading", async ({ page }) => {
+  await page.evaluate(() => {
+    const readFile = File.prototype.text;
+    File.prototype.text = async function () {
+      const contents = await readFile.call(this);
+      return new Promise((resolve) => { window.finishDesignRead = () => resolve(contents); });
+    };
+  });
+  await openDesign(page, JSON.stringify(binomialExample));
+  await page.waitForFunction(() => typeof window.finishDesignRead === "function");
+  const save = page.getByRole("button", { name: "Save design JSON" });
+  await expect(save).toBeDisabled();
+  await page.getByLabel("Maximum sample size").fill("60");
+  await page.evaluate(async () => {
+    window.finishDesignRead();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  await expect(page.getByRole("radio", { name: "Finite population" })).toBeChecked();
+  await expect(page.getByLabel("Maximum sample size")).toHaveValue("60");
+  await expect(save).toBeDisabled();
+  await page.getByRole("button", { name: "Calculate design" }).click();
+  await expect(save).toBeEnabled();
+  await expect(page.locator("#audit-body tr")).toHaveCount(60);
 });
 
 test("clamps an untouched sample maximum and shows each model's current limit", async ({ page }) => {
@@ -194,33 +301,44 @@ test("runs the binomial preset and exports a lower-tail cutoff", async ({ page }
   });
 });
 
-test("reports the whole-lot hypotheses for a custom lower-count design", async ({ page }) => {
+test("replays the same lower-count lot audit after normalizing leading-zero integers", async ({ page }) => {
   await page.getByRole("radio", { name: "Lower count" }).check();
-  await page.locator("#population-size").fill("70");
+  await page.locator("#population-size").fill("0070");
   await page.locator("#null-count").fill("000000000000000000000000000000000000000000021");
-  await page.locator("#alternative-count").fill("8");
-  await page.getByLabel("Maximum sample size").fill("70");
+  await page.locator("#alternative-count").fill("008");
+  await page.getByLabel("Maximum sample size").fill("070");
   await page.getByRole("button", { name: "Calculate design" }).click();
 
   await expect(page.locator("#result-null")).toHaveText("H₀: K ≥ 21");
   await expect(page.locator("#result-alternative")).toHaveText("K = 8");
   await expect(page.locator("#hypothesis-note")).toContainText("whole lot (N = 70)");
   await expect(page.locator("#reject-rule")).toContainText("X ≤");
+
+  const settings = {
+    ...finiteExample, direction: "less", populationSize: 70, nullValue: 21, alternativeValue: 8, maxSampleSize: 70,
+  };
+  const originalCsv = await expectCsvMatchesDesign(page, settings);
+  const designPath = await saveDesign(page);
+  expect(JSON.parse(await readFile(designPath, "utf8"))).toEqual(settings);
+  expect(replayCsv(designPath)).toBe(originalCsv);
 });
 
 test("disables downloads for edited or invalid inputs until recalculation", async ({ page }) => {
   const download = page.getByRole("button", { name: "Download CSV" });
+  const save = page.getByRole("button", { name: "Save design JSON" });
   const calculate = page.getByRole("button", { name: "Calculate design" });
   const maximum = page.getByLabel("Maximum sample size");
   const error = page.getByRole("alert");
 
   await expect(download).toBeEnabled();
+  await expect(save).toBeEnabled();
   await maximum.fill("121");
   await expect(page.locator("#stale-note")).toBeVisible();
   await expect(page.locator("#audit-stale-note")).toBeVisible();
   await expect(page.locator("#result-status")).toContainText("Inputs changed");
   await expect(page.locator("#show-audit-row")).toBeHidden();
   await expect(download).toBeDisabled();
+  await expect(save).toBeDisabled();
   await calculate.click();
 
   await expect(error).toBeVisible();
@@ -228,6 +346,7 @@ test("disables downloads for edited or invalid inputs until recalculation", asyn
   await expect(maximum).toHaveAttribute("aria-invalid", "true");
   await expect(maximum).toBeFocused();
   await expect(download).toBeDisabled();
+  await expect(save).toBeDisabled();
 
   await maximum.fill("60");
   await calculate.click();
@@ -237,6 +356,7 @@ test("disables downloads for edited or invalid inputs until recalculation", asyn
   await expect(page.locator("#audit-stale-note")).toBeHidden();
   await expect(page.locator("#audit-body tr")).toHaveCount(60);
   await expect(download).toBeEnabled();
+  await expect(save).toBeEnabled();
 });
 
 test("selects the exact highest-power row for an unattained 100% target", async ({ page }) => {
@@ -424,11 +544,13 @@ test("ignores duplicate pending settings and keeps the matching audit if a retry
   });
 
   const calculate = page.locator("#run-design");
+  const save = page.getByRole("button", { name: "Save design JSON" });
   const resultStatus = page.locator("#result-status");
   const auditJump = page.getByRole("button", { name: "View in audit" });
   await calculate.click();
   await expect(calculate).toHaveAccessibleName("Calculating design…");
   await expect(calculate).toBeDisabled();
+  await expect(save).toBeDisabled();
   await expect(resultStatus).toHaveText("Calculating design…");
   await page.locator("#design-form").dispatchEvent("submit", { cancelable: true });
   await page.getByRole("button", { name: "Load example" }).click();
@@ -438,6 +560,7 @@ test("ignores duplicate pending settings and keeps the matching audit if a retry
   await expect(page.getByRole("alert")).toContainText("previous result still matches these inputs");
   await expect(calculate).toHaveText(/Calculate design/);
   await expect(calculate).toBeEnabled();
+  await expect(save).toBeEnabled();
   await expect(page.locator("#stale-note")).toBeHidden();
   await expect(page.locator("#audit-stale-note")).toBeHidden();
   await expectCsvMatchesDesign(page, finiteExample);

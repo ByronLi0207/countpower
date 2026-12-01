@@ -87,3 +87,24 @@ test("keeps captions for 12-decimal inputs inside their cards at 320px", async (
   expect(clippedCaptions).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
+
+test("fits and opens the design file controls at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(`http://127.0.0.1:${process.env.COUNTPOWER_TEST_PORT}/`);
+  const open = page.getByRole("button", { name: "Open design JSON" });
+  const save = page.getByRole("button", { name: "Save design JSON" });
+  await expect(save).toBeEnabled();
+  const fileEvent = page.waitForEvent("filechooser");
+  await open.tap();
+  const chooser = await fileEvent;
+  await chooser.setFiles({
+    name: "small-lot.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({
+      model: "hypergeometric", direction: "greater", populationSize: 20,
+      nullValue: 2, alternativeValue: 8, alpha: "0.05", targetPower: "0.8", maxSampleSize: 20,
+    })),
+  });
+  await expect(page.locator("#audit-body tr")).toHaveCount(20);
+  await expect(save).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});

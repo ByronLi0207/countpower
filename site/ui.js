@@ -1,5 +1,7 @@
 import { MAX_POPULATION_SIZE, MAX_SAMPLE_SIZE } from "./power.js";
 import { serializeDesignCsv } from "./design-csv.js";
+import { BINOMIAL_PRESET, FINITE_LOT_PRESET } from "./design-presets.js";
+import { parseDesignSettings, stringifyDesignSettings } from "./design-settings.js";
 
 const field = (id) => document.getElementById(id);
 const form = field("design-form");
@@ -9,6 +11,9 @@ const useLimitButton = field("use-limit");
 const chart = field("power-chart");
 const errorMessage = field("form-error");
 const downloadButton = field("download-csv");
+const saveButton = field("save-design");
+const designFileInput = field("design-file");
+const designFileError = field("design-file-error");
 const auditJump = field("show-audit-row");
 const auditFrame = field("audit-table-frame");
 const auditOverflow = field("audit-overflow");
@@ -30,11 +35,13 @@ let currentDesign = null;
 let currentSettingsKey = null;
 let activeWorker = null;
 let pendingSettingsKey = null;
+let activeDesignFile = null;
 let inspectionPreset = true;
 let sampleMaximumEdited = false;
 
 const selectedRow = ({ firstMeeting, bestPower }) => firstMeeting ?? bestPower;
 const targetVerdict = ({ meetsTarget }) => meetsTarget ? "Target met" : "Target not met";
+const selectedPreset = () => form.elements.model.value === "hypergeometric" ? FINITE_LOT_PRESET : BINOMIAL_PRESET;
 
 function designFields(model) {
   const kind = model === "hypergeometric" ? "count" : "probability";
@@ -55,6 +62,15 @@ function updateModelFields() {
   field("model-hint").textContent = finite
     ? "Draw uniformly from a fixed lot without replacement."
     : "Count successes across independent trials with a fixed probability.";
+}
+
+function applyDesignSettings(settings) {
+  form.elements.model.value = settings.model;
+  form.elements.direction.value = settings.direction;
+  for (const [name, input] of Object.entries(designFields(settings.model))) {
+    input.value = String(settings[name]);
+  }
+  updateModelFields();
 }
 
 function setInspectionPreset(active) {
@@ -80,7 +96,7 @@ function updateSampleLimit() {
   if (hint.textContent !== message) hint.textContent = message;
   useLimitButton.disabled = limit === null;
   if (limit !== null && !sampleMaximumEdited) {
-    sampleMaximum.value = Math.min(Number(sampleMaximum.defaultValue), limit);
+    sampleMaximum.value = Math.min(selectedPreset().maxSampleSize, limit);
   }
 }
 
@@ -91,16 +107,28 @@ function clearError() {
   invalid?.removeAttribute("aria-errormessage");
 }
 
+function updateSaveAvailability() {
+  saveButton.disabled = downloadButton.disabled || activeDesignFile !== null || !calculationStatus.hidden;
+}
+
+function clearDesignFileRead() {
+  activeDesignFile = null;
+  designFileError.hidden = true;
+  updateSaveAvailability();
+}
+
 function showPreviousResults(message) {
   staleNote.textContent = auditStaleNote.textContent = message;
   staleNote.hidden = auditStaleNote.hidden = !currentDesign;
   downloadButton.disabled = true;
+  updateSaveAvailability();
   auditJump.hidden = true;
 }
 
 function enableCurrentResultActions() {
   staleNote.hidden = auditStaleNote.hidden = true;
   downloadButton.disabled = false;
+  updateSaveAvailability();
   auditJump.hidden = false;
 }
 
@@ -108,6 +136,7 @@ function setCalculationPending(pending) {
   calculationStatus.hidden = !pending;
   calculateButton.setAttribute("aria-disabled", String(pending));
   calculateLabel.textContent = pending ? calculationStatus.textContent : idleCalculateLabel;
+  updateSaveAvailability();
 }
 
 function stopCalculation() {
@@ -119,6 +148,7 @@ function stopCalculation() {
 
 function markStale() {
   clearError();
+  clearDesignFileRead();
   stopCalculation();
   showPreviousResults(staleMessage);
   if (!currentDesign) {
@@ -129,15 +159,39 @@ function markStale() {
 }
 
 function loadExample() {
-  const finite = form.elements.model.value === "hypergeometric";
-  const inputValues = finite
-    ? { "population-size": "120", "null-count": "12", "alternative-count": "24" }
-    : { "null-probability": "0.20", "alternative-probability": "0.40" };
-  Object.assign(inputValues, { alpha: "0.05", "target-power": "0.80" });
-  for (const [id, value] of Object.entries(inputValues)) field(id).value = value;
-  form.elements.direction.value = "greater";
-  setInspectionPreset(finite);
+  const preset = selectedPreset();
+  applyDesignSettings(preset);
+  setInspectionPreset(preset.model === "hypergeometric");
   sampleMaximumEdited = false;
+  updateSampleLimit();
+  runDesign();
+}
+
+async function openDesignFile() {
+  const [file] = designFileInput.files;
+  if (!file) return;
+  designFileInput.value = "";
+  activeDesignFile = file;
+  designFileError.hidden = true;
+  updateSaveAvailability();
+
+  let settings;
+  try {
+    const text = await file.text();
+    if (activeDesignFile !== file) return;
+    settings = parseDesignSettings(text);
+  } catch (error) {
+    if (activeDesignFile !== file) return;
+    clearDesignFileRead();
+    const reason = error instanceof SyntaxError ? "Invalid JSON." : error.message;
+    designFileError.textContent = "Could not open the design file. " + reason;
+    designFileError.hidden = false;
+    return;
+  }
+
+  applyDesignSettings(settings);
+  setInspectionPreset(false);
+  sampleMaximumEdited = true;
   updateSampleLimit();
   runDesign();
 }
@@ -374,6 +428,7 @@ function showCalculationError(error, inputs, matchesCurrent) {
 }
 
 function runDesign() {
+  clearDesignFileRead();
   const model = form.elements.model.value;
   const inputs = designFields(model);
   const settings = {
@@ -423,12 +478,11 @@ function runDesign() {
   }
 }
 
-function downloadCsv() {
-  const csv = serializeDesignCsv(currentDesign.settings, currentDesign);
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+function downloadFile(contents, type, filename) {
+  const url = URL.createObjectURL(new Blob([contents], { type }));
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = "countpower-design.csv";
+  anchor.download = filename;
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
@@ -458,7 +512,17 @@ useLimitButton.addEventListener("click", () => {
   markStale();
 });
 field("use-example").addEventListener("click", loadExample);
-downloadButton.addEventListener("click", downloadCsv);
+field("open-design").addEventListener("click", () => designFileInput.click());
+designFileInput.addEventListener("change", openDesignFile);
+downloadButton.addEventListener("click", () => {
+  const csv = serializeDesignCsv(currentDesign.settings, currentDesign);
+  downloadFile(csv, "text/csv;charset=utf-8", "countpower-design.csv");
+});
+saveButton.addEventListener("click", () => {
+  if (saveButton.disabled) return;
+  const json = stringifyDesignSettings(currentDesign.settings);
+  downloadFile(json, "application/json", "countpower-design.json");
+});
 auditJump.addEventListener("click", () => {
   const row = field("audit-row-" + selectedRow(currentDesign).sampleSize);
   row.focus({ preventScroll: true });
@@ -482,5 +546,7 @@ const auditResize = new ResizeObserver(() => {
 });
 auditResize.observe(auditFrame);
 auditResize.observe(auditFrame.querySelector("table"));
+applyDesignSettings(BINOMIAL_PRESET);
+applyDesignSettings(FINITE_LOT_PRESET);
 updateSampleLimit();
 runDesign();

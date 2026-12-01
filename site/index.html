@@ -32,8 +32,13 @@
       <section class="panel configuration" aria-labelledby="design-heading">
         <div class="panel-heading">
           <h2 id="design-heading">Test design</h2>
-          <button class="quiet-button" id="use-example" type="button">Load example</button>
+          <div class="panel-actions">
+            <button class="quiet-button" id="use-example" type="button">Load example</button>
+            <button class="quiet-button" id="open-design" type="button">Open design JSON</button>
+          </div>
         </div>
+        <input id="design-file" type="file" accept=".json,application/json" hidden>
+        <p id="design-file-error" class="form-error file-error" role="alert" hidden></p>
 
         <form id="design-form" novalidate>
           <fieldset>
@@ -56,15 +61,15 @@
 
           <div class="model-fields" id="finite-fields">
             <label class="field" for="population-size">Population size <span class="symbol">N</span>
-              <input type="text" inputmode="numeric" id="population-size" value="120" autocomplete="off" aria-describedby="population-hint" required>
+              <input type="text" inputmode="numeric" id="population-size" autocomplete="off" aria-describedby="population-hint" required>
             </label>
             <p class="hint" id="population-hint">Enter a lot size from 1 to 1,000,000 items.</p>
             <div class="field-pair">
               <label class="field" for="null-count">Null boundary <span class="symbol">K₀</span>
-                <input type="text" inputmode="numeric" id="null-count" value="12" autocomplete="off" aria-describedby="whole-lot-hint" required>
+                <input type="text" inputmode="numeric" id="null-count" autocomplete="off" aria-describedby="whole-lot-hint" required>
               </label>
               <label class="field" for="alternative-count">Planning alternative <span class="symbol">K₁</span>
-                <input type="text" inputmode="numeric" id="alternative-count" value="24" autocomplete="off" aria-describedby="whole-lot-hint" required>
+                <input type="text" inputmode="numeric" id="alternative-count" autocomplete="off" aria-describedby="whole-lot-hint" required>
               </label>
             </div>
             <p class="hint" id="whole-lot-hint">The inspection example uses defective-item counts for the whole lot. K₁ is the count used to calculate power.</p>
@@ -73,10 +78,10 @@
           <div class="model-fields" id="binomial-fields" hidden>
             <div class="field-pair">
               <label class="field" for="null-probability">Null boundary <span class="symbol">p₀</span>
-                <input type="text" inputmode="decimal" id="null-probability" value="0.20" autocomplete="off" aria-describedby="binomial-probability-hint" required>
+                <input type="text" inputmode="decimal" id="null-probability" autocomplete="off" aria-describedby="binomial-probability-hint" required>
               </label>
               <label class="field" for="alternative-probability">Planning alternative <span class="symbol">p₁</span>
-                <input type="text" inputmode="decimal" id="alternative-probability" value="0.40" autocomplete="off" aria-describedby="binomial-probability-hint" required>
+                <input type="text" inputmode="decimal" id="alternative-probability" autocomplete="off" aria-describedby="binomial-probability-hint" required>
               </label>
             </div>
             <p class="hint" id="binomial-probability-hint">Enter success probabilities with up to 12 decimal places. p₁ is the probability used to calculate power.</p>
@@ -84,20 +89,20 @@
 
           <div class="field-pair">
             <label class="field" for="alpha">Significance level <span class="symbol">α</span>
-              <input type="text" inputmode="decimal" id="alpha" value="0.05" autocomplete="off" aria-describedby="probability-input-hint" required>
+              <input type="text" inputmode="decimal" id="alpha" autocomplete="off" aria-describedby="probability-input-hint" required>
             </label>
             <label class="field" for="target-power">Target power
-              <input type="text" inputmode="decimal" id="target-power" value="0.80" autocomplete="off" aria-describedby="probability-input-hint" required>
+              <input type="text" inputmode="decimal" id="target-power" autocomplete="off" aria-describedby="probability-input-hint" required>
             </label>
           </div>
 
           <p class="hint probability-input-hint" id="probability-input-hint">Enter decimals such as 0.05 for 5%, with up to 12 decimal places. Use 0 &lt; α &lt; 1 and 0 &lt; target power ≤ 1.</p>
 
           <label class="field" for="sample-maximum">Maximum sample size
-            <input type="text" inputmode="numeric" id="sample-maximum" value="120" autocomplete="off" aria-describedby="maximum-hint" required>
+            <input type="text" inputmode="numeric" id="sample-maximum" autocomplete="off" aria-describedby="maximum-hint" required>
           </label>
           <div class="sample-limit">
-            <p class="hint" id="maximum-hint" role="status">The current limit is 120 draws.</p>
+            <p class="hint" id="maximum-hint" role="status"></p>
             <button class="quiet-button" id="use-limit" type="button" aria-controls="sample-maximum" aria-describedby="maximum-hint">Use limit</button>
           </div>
 
@@ -105,7 +110,7 @@
           <button class="primary-button" id="run-design" type="submit">
             <span id="calculate-label">Calculate design</span> <span aria-hidden="true">→</span>
           </button>
-          <p class="privacy-note">Calculations run in your browser.</p>
+          <p class="privacy-note">Design calculations and files are processed in your browser.</p>
         </form>
       </section>
 
@@ -179,7 +184,10 @@
           <h2 id="audit-heading">Sample-size audit</h2>
           <p class="hint" id="audit-caption">Each row shows the rejection cutoff, attained α, and power.</p>
         </div>
-        <button type="button" class="outline-button" id="download-csv" disabled>Download CSV</button>
+        <div class="panel-actions">
+          <button type="button" class="outline-button" id="download-csv" disabled>Download CSV</button>
+          <button type="button" class="outline-button" id="save-design" disabled>Save design JSON</button>
+        </div>
       </div>
       <p class="stale-note" id="audit-stale-note" hidden>Inputs changed. Calculate the design to update these results.</p>
       <div class="audit-overflow" id="audit-overflow" hidden>
