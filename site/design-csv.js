@@ -12,13 +12,16 @@ const headers = [
 export function serializeDesignCsv(settings, { rows, firstMeeting, bestPower }) {
   const selected = firstMeeting ?? bestPower;
   const rejectionComparison = settings.direction === "greater" ? ">=" : "<=";
+  const exportedSettings = [
+    settings.model, settings.direction, settings.model === "hypergeometric" ? settings.populationSize : "",
+    settings.nullValue, settings.alternativeValue, settings.alpha, settings.targetPower, settings.maxSampleSize,
+  ].map((value) => typeof value === "string" ? value.trim() : value);
   const data = rows.map((row) => {
     if (typeof row.achievedAlphaBelowNominal !== "boolean") {
       throw new TypeError("CSV export requires the exact attained-alpha comparison.");
     }
     return [
-      settings.model, settings.direction, settings.populationSize ?? "", settings.nullValue,
-      settings.alternativeValue, settings.alpha, settings.targetPower, settings.maxSampleSize,
+      ...exportedSettings,
       row.sampleSize, row.criticalCount ?? "", row.criticalCount === null ? "" : rejectionComparison,
       row.achievedAlpha, row.power, row.meetsTarget, row.sampleSize === firstMeeting?.sampleSize,
       Boolean(row.achievedAlphaRoundedToEndpoint), Boolean(row.powerRoundedToEndpoint),

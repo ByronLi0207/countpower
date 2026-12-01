@@ -1,0 +1,10 @@
+{
+  "model": "hypergeometric",
+  "direction": "less",
+  "populationSize": 60,
+  "nullValue": 18,
+  "alternativeValue": 8,
+  "alpha": "0.05",
+  "targetPower": "0.80",
+  "maxSampleSize": 45
+}
