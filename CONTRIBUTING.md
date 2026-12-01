@@ -3,7 +3,6 @@
 Use Node.js 22 or newer. From the repository root, run:
 
 ```sh
-npm ci
 npm test
 npm run demo
 npm run check:release
@@ -16,24 +15,27 @@ Git and a clone with full history. For a shallow checkout, run
 `git fetch --unshallow --tags` and retry. The unit suite also uses Git for
 its temporary release-scan test fixtures.
 
-Install the browser binaries once, then run the suite:
+## Browser tests
+
+Install the development package and browser binaries, then run the suite:
 
 ```sh
+npm ci
 npm exec -- playwright install --only-shell chromium firefox webkit
 npm run test:browser
 ```
 
 Chromium covers the desktop and phone workflows. Firefox and WebKit cover
-calculation in the worker, audit focus, and CSV download. For a quick local
+calculation in the worker, audit focus, and CSV download at a Pages-style
+project subpath. For a quick local
 Chromium-only run, pass `--project=chromium --project=phone` after `--`.
 
-If Playwright Firefox reports `Could not find profile folder` on macOS,
-run it with a separate app-data directory. [Playwright issue](https://github.com/microsoft/playwright/issues/42768)
+### Firefox on macOS
 
-```sh
-mkdir -p .playwright-cli/firefox-home
-CFFIXED_USER_HOME="$PWD/.playwright-cli/firefox-home" npm run test:browser
-```
+The tests give Firefox a temporary app-data directory on macOS by default.
+An explicitly set `CFFIXED_USER_HOME` is respected. [Playwright issue](https://github.com/microsoft/playwright/issues/42768)
+
+## Calculation and fixture changes
 
 The calculator and command-line example use only the shared source code.
 
@@ -50,8 +52,10 @@ For UI changes, load both presets, try invalid inputs, and verify that the CSV
 and displayed results agree.
 
 Before publishing, fill in the approved public copyright and citation name in
-the license, citation file, and README. Run `npm run check:release -- --publication`
-to check the completed attribution and public URLs. Review the code, tests, and
+the license, citation file, and README. Add the canonical public GitHub
+repository URL to `repository-code` in `CITATION.cff`. Run
+`npm run check:release -- --publication` to check the attribution and repository
+URL. Review the code, tests, and
 documentation to confirm the README development attribution. Manually inspect
 public names and contact details in files and Git metadata, and check the
 visible content of screenshots before publishing.

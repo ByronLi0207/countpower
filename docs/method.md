@@ -12,8 +12,9 @@ Let X be the count of successes in a fixed sample of n. Choose the meaning of
 For a greater alternative, the rejection rule is X >= c, where c is the
 smallest count in 0 through n whose inclusive upper tail under the null
 boundary is at most alpha. For a less alternative, use the largest c whose
-inclusive lower tail satisfies the same bound and reject for X <= c. The
-monotone ordering of these count distributions makes the boundary the
+inclusive lower tail satisfies the same bound and reject for X <= c. This
+chooses the most inclusive one-sided count tail satisfying the bound.
+Monotone ordering makes the boundary the
 worst-case null for the corresponding one-sided composite null. For example,
 in a greater binomial test the null is p <= p0 and the boundary is p0.
 
@@ -68,10 +69,24 @@ first 47 labels. At 24 defective items, the chance of missing the lot is
 and consumer risks or a formal lot-release rule, use an acceptance-sampling
 plan that meets those requirements.
 
+The rejection rule at 47 draws is X >= 8. To reproduce the attained alpha and
+power in base R, use `phyper(7, 12, 108, 47, lower.tail = FALSE)` and
+`phyper(7, 24, 96, 47, lower.tail = FALSE)`, respectively. The upper tail
+excludes 7 and includes 8. At 48 draws the cutoff remains 8 and power is
+83.58%. At 49 draws the cutoff of 8 would exceed the 0.05 alpha bound, so
+the cutoff rises to 9 and power drops to 72.47%.
+
+At the fixed 47-draw design and cutoff of 8, detection power depends on how
+many defective items are actually in the lot.
+
+| Defective items in the lot of 120 | 20 | 22 | 24 | 26 | 28 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Detection power | 56.14% | 70.21% | 81.20% | 88.95% | 93.93% |
+
 Each CSV row describes one candidate sample size and repeats the design
 inputs. Read probabilities on the 0-to-1 scale. The [worked CSV](inspection-example.csv)
-contains the full search. For the 47-item inspection row, the following
-probabilities are shown to six decimals.
+contains the full search. Regenerate it with `node examples/finite-lot.js --csv`.
+For the 47-item inspection row, the following probabilities are shown to six decimals.
 
 | CSV fields | Meaning | Inspection row |
 | --- | --- | --- |
@@ -81,6 +96,8 @@ probabilities are shown to six decimals.
 | `meets_target`, `first_meeting` | Exact target decision and marker for the first qualifying row. | `true`, `true` |
 | `selected_design` | Marks the row shown in the result card. For an unmet target this is the earliest row with the highest exact power. | `true` |
 | `attained_alpha_rounded_endpoint`, `power_rounded_endpoint` | True if conversion to a JavaScript number rounded a probability strictly between zero and one to either endpoint. On-screen percent formatting is separate. | `false`, `false` |
+| `engine_version`, `csv_schema_version` | Version of the calculation engine and version of the CSV field layout. Earlier exports without the version columns predate schema 1. | `0.1.0`, `1` |
+| `attained_alpha_comparison` | Exact comparison to the nominal alpha, recorded as `below` or `equal` before conversion to a numeric CSV value. | `below` |
 
 ## Binomial response example
 

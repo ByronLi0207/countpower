@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Show the numeric null and planning alternative beside the cutoff, and keep the selected target verdict visible when the audit scrolls horizontally.
+- Give checked radio options a visible indicator and document how changing the inspection cutoff affects power.
+- Share the browser and CLI CSV serializer, add engine and schema versions and the exact attained-alpha comparison, and make the worked audit reproducible with `--csv`.
+- Add direct subset-enumeration checks for small finite lots and document dependency-free verification in the README.
+- Isolate Firefox test app data automatically on macOS and exercise the static app at a Pages-style project subpath.
+- Require populated attribution and a canonical GitHub repository URL before Pages packaging.
 - Label the rounded power plot and show the selected design's exact target verdict.
 - Keep radio and audit selections visible in forced colors, wrap precision-heavy captions at phone widths, and explain the fixed-sample rule beside results.
 - Avoid restarting identical pending calculations and retain valid results when an unchanged retry fails.

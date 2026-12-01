@@ -2,7 +2,7 @@
 
 CountPower is a browser calculator for exact one-sided power and minimum sample size with binomial and finite-population counts.
 
-[Run the calculator locally](#run-the-calculator-locally) · [Reproduce the inspection example](#one-command-example) · [View the worked CSV](docs/inspection-example.csv)
+[Run the calculator locally](#run-the-calculator-locally) · [Run the tests](#verify-a-local-copy) · [View the worked CSV](docs/inspection-example.csv)
 
 ![CountPower running the finite-lot example with the selected 47-item row highlighted in the audit. The attained alpha is 4.19% and power is 81.20%.](docs/countpower.png)
 
@@ -18,6 +18,25 @@ npm run serve
 
 Open `http://127.0.0.1:4173/` to load the default design. If port 4173 is busy, run `npm run serve -- 0` and open the URL printed by the server. Serving the calculator and running the example work from an extracted ZIP. The [release checks](CONTRIBUTING.md) require Git and a checkout with history. The calculator can also be hosted from the static `site/` directory.
 
+## Verify a local copy
+
+With Node.js 22 or newer and Git installed, run these commands from the project root:
+
+```sh
+npm test
+npm run demo
+```
+
+The unit suite and demo use Node's built-in modules. To run the browser suite, install Playwright and its test browsers first:
+
+```sh
+npm ci
+npm exec -- playwright install --only-shell chromium firefox webkit
+npm run test:browser
+```
+
+Playwright is a browser-test dependency. See [browser setup](CONTRIBUTING.md#browser-tests) and [Firefox on macOS](CONTRIBUTING.md#firefox-on-macos).
+
 ## One-command example
 
 From the repository root, run `npm run demo`. In this example you inspect a simple random sample from a lot of 120 items, without replacement. The null hypothesis allows at most 12 defective items in the lot. Plan for 24 defective items as the alternative, a significance level of 0.05, and target power of 0.80.
@@ -32,9 +51,13 @@ Attained alpha at 12 defects: 0.041919 | Power at 24 defects: 0.812032
 
 Number the 120 items, shuffle their labels uniformly, and inspect the items corresponding to the first 47 labels. Eight or more defective items trigger rejection. The model gives a 4.19% false-alert chance at 12 defective items and an 81.20% detection chance at 24 defective items, leaving an 18.80% chance of missing a lot with 24 defects. See the [inspection and export notes](docs/method.md#inspection-and-csv-export).
 
+The same test rule illustrates why the audit checks every sample size. Increasing the inspection from 48 to 49 raises the cutoff from 8 to 9, and power at 24 defective items drops from 83.58% to 72.47%.
+
 Fix the sample size before observing any outcomes. If the planned size changes before inspection, use the new audit row to recheck both cutoff and power. Repeatedly applying cutoffs during sampling can raise the overall false-alert rate. For a formal lot-release decision with prescribed producer and consumer risks, use an acceptance-sampling plan that meets those requirements.
 
 In the browser, select a model and direction, enter the null boundary and point alternative, then choose **Calculate design**. Use **View in audit** to focus the selected row, whether it is the first to meet the target or the highest-power row when the target is out of reach. **Download CSV** exports the full search with the selected design, inclusive rejection rules, probabilities, and target decisions.
+
+To regenerate the worked audit from the command line, run `node examples/finite-lot.js --csv`. The browser and CLI use the same serializer. Each row records the engine and CSV schema versions.
 
 ### Binomial example
 
@@ -42,7 +65,7 @@ Suppose a team measures whether invitees respond within seven days, with one ind
 
 ## How it works
 
-For each sample size, CountPower chooses the largest one-sided rejection region whose probability under the null boundary is at most the requested alpha. It computes power for that same region under the entered alternative. Every integer sample size through the search limit is checked because power can drop when the rejection cutoff changes. The reported minimum is the first size that reaches the target. If the target is out of reach, the result shows the highest exact power achieved, taking the smaller sample size on a tie.
+For each sample size, CountPower chooses the most inclusive one-sided count tail whose probability under the null boundary is at most the requested alpha. It computes power for that same tail under the entered alternative. Every integer sample size through the search limit is checked because power can drop when the rejection cutoff changes. The reported minimum is the first size that reaches the target. If the target is out of reach, the result shows the highest exact power achieved, taking the smaller sample size on a tie.
 
 For example, a binomial test with a null probability of 0.05, an alternative of 0.20, and alpha of 0.025 has 81.79% power at 33 draws and 70.04% at 34. The minimum rejection count changes from 5 to 6. See the [calculation method and reference distributions](docs/method.md).
 
