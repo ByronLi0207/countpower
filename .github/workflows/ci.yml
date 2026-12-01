@@ -40,5 +40,5 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - run: npm ci
-      - run: npm exec -- playwright install --with-deps --only-shell chromium
+      - run: npm exec -- playwright install --with-deps --only-shell chromium firefox webkit
       - run: npm run test:browser

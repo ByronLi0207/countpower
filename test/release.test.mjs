@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
-const workspace = fileURLToPath(new URL("../../", import.meta.url));
 const scanner = fileURLToPath(new URL("../scripts/check-release.js", import.meta.url));
 const placeholderEmail = ["noreply", "example.com"].join("@");
 const publicEmail = ["12345+contributor", "users.noreply.github.com"].join("@");
@@ -13,7 +14,7 @@ const secondEmail = ["private.committer", "mail.invalid"].join("@");
 const token = `ghp_${"a".repeat(36)}`;
 
 function fixture(t) {
-  const cwd = mkdtempSync(`${workspace}.check-release-test-`);
+  const cwd = mkdtempSync(join(tmpdir(), "countpower-release-test-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const env = {
     ...process.env,
@@ -25,8 +26,8 @@ function fixture(t) {
     GIT_COMMITTER_EMAIL: placeholderEmail,
   };
   const git = (...args) => execFileSync("git", args, { cwd, env });
-  const write = (path, text) => writeFileSync(`${cwd}/${path}`, text);
-  const remove = (path) => rmSync(`${cwd}/${path}`);
+  const write = (path, text) => writeFileSync(join(cwd, path), text);
+  const remove = (path) => rmSync(join(cwd, path));
   const commit = (message) => {
     git("add", "--all");
     git("commit", "-qm", message);
@@ -40,8 +41,8 @@ function fixture(t) {
   };
 
   git("init", "-qb", "main");
-  mkdirSync(`${cwd}/scripts`);
-  copyFileSync(scanner, `${cwd}/scripts/check-release.js`);
+  mkdirSync(join(cwd, "scripts"));
+  copyFileSync(scanner, join(cwd, "scripts", "check-release.js"));
   write("README.md", "# CountPower\n");
   commit("Initial clean files");
   return { git, write, remove, commit, scan: (...args) => scanAt(cwd, ...args), scanAt, cwd, env };
@@ -51,7 +52,7 @@ test("release and publication scans require full repository history", (t) => {
   const repo = fixture(t);
   repo.write("README.md", "# CountPower release\n");
   repo.commit("Update public documentation");
-  const shallow = `${repo.cwd}/shallow`;
+  const shallow = join(repo.cwd, "shallow");
   repo.git("clone", "--quiet", "--depth", "1", pathToFileURL(repo.cwd).href, shallow);
 
   for (const args of [[], ["--publication"]]) {

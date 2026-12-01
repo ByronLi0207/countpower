@@ -12,6 +12,8 @@ export default defineConfig({
       name: "phone", testMatch: "phone.spec.mjs",
       use: { ...devices["Pixel 7"], viewport: { ...devices["Pixel 7"].viewport, width: 390 } },
     },
+    { name: "firefox", testMatch: "engine-smoke.spec.mjs", use: { browserName: "firefox" } },
+    { name: "webkit", testMatch: "engine-smoke.spec.mjs", use: { browserName: "webkit" } },
   ],
   webServer: {
     command: "node scripts/serve.js 0",
