@@ -10,6 +10,10 @@ npm run check:release
 npm run serve
 ```
 
+For the browser smoke tests, install Chromium once with
+`npx playwright install --only-shell chromium`, then run `npm run test:browser`.
+The calculator and command-line example use only the shared source code.
+
 The browser UI and the Node example import the same engine from
 `site/power.js`. Keep the runtime dependency-free. When changing a rejection
 rule or a probability calculation, add a regression case and explain its
@@ -21,8 +25,11 @@ the distribution fixtures with base R. Consult the fixture diff before committin
 For UI changes, load both presets, try invalid inputs, and verify that the CSV
 and displayed results agree.
 
-Before publishing, replace `{{AUTHOR}}` in the license and citation and
-`{{GITHUB_USER}}` in publication URLs. Review the code, tests, and documentation
-to confirm the README development attribution. If publishing a GitHub Pages
-demo, set the Pages source to **GitHub Actions** and run **Publish GitHub Pages**
-on `main`. Its artifact contains only the `site/` folder.
+Before publishing, fill in the approved public copyright and citation name in
+the license, citation file, and README. Run `npm run check:release -- --publication`
+to check the completed attribution and public URLs. Review the code, tests, and
+documentation to confirm the README development attribution.
+
+For GitHub Pages, set the Pages source to **GitHub Actions** and run
+**Publish GitHub Pages** on `main`. Its artifact contains only the `site/`
+folder. Verify the deployment URL and add it next to the README screenshot.

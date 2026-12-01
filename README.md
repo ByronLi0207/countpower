@@ -4,16 +4,15 @@ CountPower is a browser calculator for exact one-sided power and minimum sample 
 
 ![CountPower running the finite-lot example with a minimum sample size of 47, an attained alpha of 4.19%, and power of 81.20%.](docs/countpower.png)
 
+[Run the calculator locally](#run-the-calculator-locally) · [Reproduce the inspection example](#one-command-example)
+
 When planning a binary-outcome study or a finite-lot inspection, a single sample-size estimate can hide a change in the rejection threshold. CountPower shows the cutoff, attained significance level, and power at every candidate sample size. The plot marks the first crossing, and the full search is available as a CSV. The calculator runs locally without an account, API key, runtime dependencies, or external data.
 
-## Install and run
+## Run the calculator locally
 
-Use Node.js 22 or newer. Clone the repository or download and extract its ZIP, then open a terminal at the repository root.
+Use Node.js 22 or newer. If you are on GitHub, use the repository's **Code** menu to copy its clone URL or download its ZIP. Open a terminal in the cloned or extracted folder, then run:
 
 ```sh
-git clone https://github.com/{{GITHUB_USER}}/countpower.git
-cd countpower
-npm ci
 npm run serve
 ```
 
@@ -21,40 +20,42 @@ Open `http://127.0.0.1:4173/` to load the default design. The calculator can als
 
 ## One-command example
 
-From the repository root, run `npm run demo`. The example compares a null boundary of 12 marked items with an alternative of 24 marked items in a fixed lot of 120. The sample is drawn without replacement. The requested significance level is 0.05 and the target power is 0.80.
+From the repository root, run `npm run demo`. In this example you inspect a simple random sample from a lot of 120 items, without replacement. The null hypothesis allows at most 12 defective items in the lot. Plan for 24 defective items as the alternative, a significance level of 0.05, and target power of 0.80.
 
 ```text
-Finite lot: N = 120, null count = 12, alternative count = 24
+Finite-lot inspection: 120 items, null boundary 12 defective, alternative 24 defective
 Requested alpha: 0.05 | Target power: 0.80
 Minimum sample size: 47
-Reject when the observed count is at least 8.
-Achieved alpha: 0.041919 | Power: 0.812032
+Reject when the sample contains at least 8 defective items.
+Attained alpha at 12 defects: 0.041919 | Power at 24 defects: 0.812032
 ```
 
-In the browser, select a model and direction, enter the null boundary and point alternative, then choose **Calculate design**. **Download CSV** exports the settings, inclusive rejection rules, probabilities, and exact target decisions for the full search. The inputs in this example were chosen for illustration.
+At 47 draws, eight or more defective items trigger rejection. The model gives a 4.19% chance of a false alert at the null boundary of 12 defective items and an 81.20% chance of flagging a lot with 24 defective items. These example inputs are illustrative.
+
+In the browser, select a model and direction, enter the null boundary and point alternative, then choose **Calculate design**. Use **View in audit** to focus the first qualifying row. **Download CSV** exports the full search with settings, inclusive rejection rules, probabilities, endpoint rounding flags, and target decisions.
 
 ## How it works
 
-For each sample size, CountPower chooses the largest one-sided rejection region whose probability under the null boundary is at most the requested alpha. It computes power for that same region under the entered alternative. Every integer sample size through the search limit is checked because power can drop when the rejection cutoff changes. The reported minimum is the first size that reaches the target.
+For each sample size, CountPower chooses the largest one-sided rejection region whose probability under the null boundary is at most the requested alpha. It computes power for that same region under the entered alternative. Every integer sample size through the search limit is checked because power can drop when the rejection cutoff changes. The reported minimum is the first size that reaches the target. If the target is out of reach, the result shows the highest exact power achieved, taking the smaller sample size on a tie.
 
 For example, a binomial test with a null probability of 0.05, an alternative of 0.20, and alpha of 0.025 has 81.79% power at 33 draws and 70.04% at 34. The minimum rejection count changes from 5 to 6. See the [calculation method and reference distributions](docs/method.md).
 
-`npm test` checks both models and directions against reference values generated independently with base R. Analytic cases test equality at the significance and power cutoffs. R is needed only to regenerate the committed reference fixture. See the [test and contribution instructions](CONTRIBUTING.md).
+`npm test` checks both models and directions against reference values generated independently with base R. Analytic cases test equality at the significance and power cutoffs. `npm run test:browser` runs the browser flows with Chromium. See the [test and contribution instructions](CONTRIBUTING.md).
 
 ## Scope and limitations
 
 - Fixed sample size, binary outcomes, and a one-sided, nonrandomized test. The planner covers a single point alternative and a user-selected search bound.
 - The binomial model assumes independent trials with a common success probability. The hypergeometric model assumes a simple random sample without replacement from a known lot size and requires integer null and alternative success counts.
-- The search is capped at 500 draws, or the population size if smaller. Finite populations may contain up to 1,000,000 items. Probability inputs support up to 12 decimal places.
-- The comparisons against alpha and target power use exact integer arithmetic. The displayed and exported probabilities are rounded, so tiny positive values may appear as zero and values very close to one may appear as one. Use the target-decision column to check whether a candidate meets the target.
+- The search is capped at 500 draws, or the population size if smaller. A full-lot census is available for lots up to 500 items. Finite populations may contain up to 1,000,000 items. Probability inputs support up to 12 decimal places.
+- Rejection rules, target decisions, and power rankings use exact integer arithmetic. The display uses an approximation mark when a computed probability rounds to 0% or 100%. The CSV preserves numeric values and flags such rounding. The `meets_target` column preserves the exact target decision.
 
 ## Related tools
 
 | Tool | What it covers | CountPower's focus |
 | --- | --- | --- |
-| [Keio jsN](https://nshi.jp/jsn/en/onebinom/) | Browser-based binomial sample-size planning with exact and approximate methods. | Adds finite-lot design and a per-size audit. The scope is exact one-sided tests. |
-| [Apple Research sampleplan](https://github.com/apple-aiml-research/ml-sampleplan) | Python design tools for binomial and hypergeometric acceptance sampling, sequential plans, and confidence intervals. | A static browser interface for fixed one-sample tests with explicit direction, integer lot counts, and power at every candidate size. |
-| [Blendex Labs](https://sampling.blendexlab.com/) | Browser-based attribute acceptance sampling, plan design, and risk analysis. | A hypothesis-testing workflow with an explicit choice of sampling model, attained alpha, and the complete sample-size scan. |
+| Keio jsN | Exact and normal-approximation methods for binomial [sample size](https://nshi.jp/jsn/en/onebinom/) and [power](https://nshi.jp/jsn/en/onebinompow/). | One-sided exact tests for binomial or finite-lot data, with an audit row per sample size. |
+| Apple Research sampleplan | Python implementations of [single, double, and sequential acceptance plans and confidence intervals](https://github.com/apple-aiml-research/ml-sampleplan#usage). | A browser interface for fixed one-sample tests with explicit direction, integer lot counts, and per-size power. |
+| Blendex Labs | [Attribute acceptance sampling](https://sampling.blendexlab.com/) with producer and consumer risk constraints, risk analysis, and plan comparison. | A fixed one-sample hypothesis-testing workflow with attained alpha and the complete sample-size scan. |
 
 ## Cite
 

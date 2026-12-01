@@ -19,13 +19,16 @@ in a greater binomial test the null is p <= p0 and the boundary is p0.
 
 An empty rejection region has achieved alpha and power zero. A cutoff outside
 the null distribution's support can still have power under the alternative.
-With full enumeration of a finite lot, distinct null and alternative counts
-are distinguishable with achieved alpha zero and power one.
+At a census, distinct null and alternative counts are distinguishable with
+achieved alpha zero and power one. The 500-draw search limit permits a census
+for lots of at most 500 items.
 
 At each n, the achieved alpha is the rejection-region probability at the
 null boundary. Power is the same probability at the entered point alternative.
 The program evaluates every n from 1 through the search cap and reports the
-first n with power at least the target. For example, with p0 = 0.05,
+first n with power at least the target. If no candidate meets the target, the
+calculator reports the maximum exact power across the same range and keeps
+the smaller n on an exact tie. For example, with p0 = 0.05,
 p1 = 0.20 and alpha = 0.025, power is about 81.79% at n = 33 and 70.04% at n =
 34. The required success count rises from 5 to 6, so a search that assumes power
 increases with n can skip a valid design.
@@ -35,10 +38,11 @@ denominator. For p = a/b the binomial denominator is b^n and the weight at k
 is choose(n, k) a^k (b-a)^(n-k). The hypergeometric denominator is choose(N, n)
 and the weight is choose(K, k) choose(N-K, n-k). The engine forms the top
 weight and uses adjacent-mass ratios to sum tails. It uses the same upper-tail
-code on failures for a less alternative. Both alpha and target decisions use
-integer cross-products, including exact equality. JavaScript numbers represent
-the probabilities returned to callers, the plot, and the CSV. Tiny positive
-values can round to zero and values very close to one can round to one.
+code on failures for a less alternative. Alpha comparisons, target decisions,
+and power rankings use integer cross-products, including exact equality.
+JavaScript numbers represent the probabilities returned to callers, the plot,
+and the CSV. Endpoint flags identify positive values that round to zero and
+values below one that round to one.
 
 The test fixtures compare the inclusive cutoffs and both probabilities
 against base R's [pbinom][binomial] and [phyper][hypergeometric]. Separate
