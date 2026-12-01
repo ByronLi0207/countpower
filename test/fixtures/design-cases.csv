@@ -8,3 +8,5 @@ hypergeometric-upper-tail,hypergeometric,greater,13,28,79,0.05,0.80,26
 hypergeometric-lower-tail,hypergeometric,less,15,5,41,0.025,0.90,41
 hypergeometric-large-population,hypergeometric,greater,1,300,1000000,0.0000051,0.80,8
 hypergeometric-disjoint,hypergeometric,greater,1,5,6,0.05,1,6
+hypergeometric-browser-example,hypergeometric,greater,12,24,120,0.05,0.80,120
+binomial-browser-example,binomial,greater,0.20,0.40,,0.05,0.80,120
