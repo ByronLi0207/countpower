@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Plan an exact, one-sided test for a binomial count or a sample drawn without replacement from a finite population.">
+  <meta name="theme-color" content="#f7f6fb">
+  <title>CountPower | Exact test design</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./ui.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to calculator</a>
+  <header class="site-header">
+    <div class="shell header-content">
+      <a class="wordmark" href="./" aria-label="CountPower home">Count<span>Power</span></a>
+      <nav aria-label="Page navigation">
+        <a href="#audit">Results audit</a>
+        <a href="#method">Method</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell" id="main">
+    <div class="intro">
+      <h1>Plan an exact count test</h1>
+      <p>Find the smallest sample that reaches your target power. See the rejection rule and the actual false-positive rate at each sample size.</p>
+    </div>
+
+    <div class="workspace">
+      <section class="panel configuration" aria-labelledby="design-heading">
+        <div class="panel-heading">
+          <h2 id="design-heading">Test design</h2>
+          <button class="quiet-button" id="use-example" type="button">Load example</button>
+        </div>
+
+        <form id="design-form" novalidate>
+          <fieldset>
+            <legend>Sampling model</legend>
+            <div class="segments">
+              <label><input type="radio" name="model" id="model-hypergeometric" value="hypergeometric" checked><span>Finite population</span></label>
+              <label><input type="radio" name="model" id="model-binomial" value="binomial"><span>Binomial</span></label>
+            </div>
+            <p class="hint" id="model-hint">Draw uniformly from a fixed lot without replacement.</p>
+          </fieldset>
+
+          <fieldset>
+            <legend>Alternative direction</legend>
+            <div class="segments">
+              <label><input type="radio" name="direction" id="direction-greater" value="greater" checked><span>Higher count</span></label>
+              <label><input type="radio" name="direction" id="direction-less" value="less"><span>Lower count</span></label>
+            </div>
+          </fieldset>
+
+          <div class="model-fields" id="finite-fields">
+            <label class="field" for="population-size">Population size <span class="symbol">N</span>
+              <input type="text" inputmode="numeric" id="population-size" value="120" autocomplete="off" required>
+            </label>
+            <div class="field-pair">
+              <label class="field" for="null-count">Null count <span class="symbol">K₀</span>
+                <input type="text" inputmode="numeric" id="null-count" value="12" autocomplete="off" required>
+              </label>
+              <label class="field" for="alternative-count">Alternative count <span class="symbol">K₁</span>
+                <input type="text" inputmode="numeric" id="alternative-count" value="24" autocomplete="off" required>
+              </label>
+            </div>
+          </div>
+
+          <div class="model-fields" id="binomial-fields" hidden>
+            <div class="field-pair">
+              <label class="field" for="null-probability">Null probability <span class="symbol">p₀</span>
+                <input type="text" inputmode="decimal" id="null-probability" value="0.20" autocomplete="off" required>
+              </label>
+              <label class="field" for="alternative-probability">Alternative probability <span class="symbol">p₁</span>
+                <input type="text" inputmode="decimal" id="alternative-probability" value="0.40" autocomplete="off" required>
+              </label>
+            </div>
+          </div>
+
+          <div class="field-pair">
+            <label class="field" for="alpha">Significance level <span class="symbol">α</span>
+              <input type="text" inputmode="decimal" id="alpha" value="0.05" autocomplete="off" required>
+            </label>
+            <label class="field" for="target-power">Target power
+              <input type="text" inputmode="decimal" id="target-power" value="0.80" autocomplete="off" required>
+            </label>
+          </div>
+
+          <label class="field" for="sample-maximum">Maximum sample size
+            <input type="text" inputmode="numeric" id="sample-maximum" value="120" autocomplete="off" aria-describedby="maximum-hint" required>
+          </label>
+          <p class="hint maximum-hint" id="maximum-hint">Search from 1 to this limit, up to 500 or the population size.</p>
+
+          <p id="form-error" class="form-error" role="alert" hidden></p>
+          <button class="primary-button" id="run-design" type="submit">Calculate design <span aria-hidden="true">→</span></button>
+          <p class="privacy-note">Calculations run in your browser.</p>
+        </form>
+      </section>
+
+      <section class="panel results" id="results" aria-labelledby="results-heading">
+        <div class="panel-heading">
+          <h2 id="results-heading">Design results</h2>
+          <span class="result-model" id="result-model">Finite population</span>
+        </div>
+        <div class="result-placeholder" id="result-placeholder">
+          <p>Calculating the example design…</p>
+          <noscript><p>Enable JavaScript to calculate a design.</p></noscript>
+        </div>
+        <p class="stale-note" id="stale-note" hidden>Inputs changed. Calculate the design to update these results.</p>
+        <div id="result-content" hidden>
+          <div class="metrics">
+            <div class="metric metric-primary">
+              <span class="metric-label">Minimum sample size</span>
+              <strong class="metric-value" id="minimum-sample-size">—</strong>
+              <span class="metric-subtext" id="sample-caption"></span>
+            </div>
+            <div class="metric">
+              <span class="metric-label" id="power-label">Power</span>
+              <strong class="metric-value" id="achieved-power">—</strong>
+              <span class="metric-subtext" id="power-caption"></span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">Attained α</span>
+              <strong class="metric-value" id="attained-alpha">—</strong>
+              <span class="metric-subtext" id="alpha-caption"></span>
+            </div>
+          </div>
+
+          <p class="decision" id="reject-rule"></p>
+          <div class="chart-block">
+            <div class="chart-heading">
+              <h3>Power by sample size</h3>
+              <div class="chart-legend" aria-hidden="true">
+                <span><i class="legend-line"></i>Power</span>
+                <span><i class="legend-line target-line"></i>Target</span>
+              </div>
+            </div>
+            <div id="power-chart" class="power-chart"></div>
+            <p class="hint chart-note" id="chart-note">Power can drop when the integer rejection cutoff changes.</p>
+          </div>
+        </div>
+        <p class="visually-hidden" id="result-status" role="status"></p>
+      </section>
+    </div>
+
+    <section class="panel audit" id="audit" aria-labelledby="audit-heading">
+      <div class="panel-heading">
+        <div>
+          <h2 id="audit-heading">Sample-size audit</h2>
+          <p class="hint" id="audit-caption">Each row shows the rejection cutoff, attained α, and power.</p>
+        </div>
+        <button type="button" class="outline-button" id="download-csv" disabled>Download CSV</button>
+      </div>
+      <div class="table-frame" id="audit-table-frame" role="region" aria-labelledby="audit-heading" tabindex="0" hidden>
+        <table>
+          <caption class="visually-hidden">Power and attained alpha at each candidate sample size</caption>
+          <thead>
+            <tr>
+              <th scope="col">Sample size</th>
+              <th scope="col">Reject H₀ when</th>
+              <th scope="col">Attained α</th>
+              <th scope="col">Power</th>
+              <th scope="col">Target met</th>
+            </tr>
+          </thead>
+          <tbody id="audit-body"></tbody>
+        </table>
+      </div>
+      <p class="hint" id="probability-note" hidden>Displayed and exported probabilities are rounded. Rejection and target decisions use exact comparisons.</p>
+    </section>
+
+    <section class="method" id="method" aria-labelledby="method-heading">
+      <h2 id="method-heading">How it works</h2>
+      <dl>
+        <div>
+          <dt>Sampling assumptions</dt>
+          <dd>Binomial draws are independent with one success probability. Finite-population draws are a simple random sample without replacement from a lot with a fixed success count.</dd>
+        </div>
+        <div>
+          <dt>Exact rejection rule</dt>
+          <dd>At each sample size, CountPower chooses the largest one-sided tail with null probability at most α. Attained α is that tail probability under the null. Power is the probability of the same rejection event under the alternative.</dd>
+        </div>
+        <div>
+          <dt>Minimum sample size</dt>
+          <dd>The search checks every integer from 1 through your limit. A larger sample can fall below the power target after a smaller sample meets it.</dd>
+        </div>
+      </dl>
+    </section>
+  </main>
+
+  <footer class="shell footer">
+    <span>CountPower</span>
+    <a href="#main">Back to calculator <span aria-hidden="true">↑</span></a>
+  </footer>
+  <script type="application/json" id="design-data">{}</script>
+</body>
+</html>
