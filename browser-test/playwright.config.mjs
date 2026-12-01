@@ -1,11 +1,15 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: ".",
   workers: 1,
   reporter: "list",
   outputDir: "../test-results",
+  projects: [
+    { name: "chromium", testMatch: "calculator.spec.mjs" },
+    { name: "phone", testMatch: "phone.spec.mjs", use: { ...devices["Pixel 7"] } },
+  ],
   webServer: {
     command: "node scripts/serve.js 0",
     cwd: fileURLToPath(new URL("../", import.meta.url)),

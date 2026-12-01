@@ -147,7 +147,7 @@ function roundedToEndpoint(value, numerator, denominator) {
  */
 export function analyzeDesign({
   model, direction, nullValue, alternativeValue, populationSize, alpha, targetPower, maxSampleSize,
-}) {
+}, { includeAlphaComparison = false } = {}) {
   if (model !== "binomial" && model !== "hypergeometric") {
     throw inputError("model", "Choose a binomial or hypergeometric model.");
   }
@@ -219,6 +219,9 @@ export function analyzeDesign({
       power,
       meetsTarget: compare(powerFraction, target) >= 0n,
     };
+    if (includeAlphaComparison) {
+      row.achievedAlphaBelowNominal = tail * level.denominator < level.numerator * underNull.denominator;
+    }
     if (roundedToEndpoint(achievedAlpha, tail, underNull.denominator)) {
       row.achievedAlphaRoundedToEndpoint = true;
     }

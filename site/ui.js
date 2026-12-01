@@ -1,4 +1,4 @@
-import { analyzeDesign, MAX_SAMPLE_SIZE } from "./power.js";
+import { MAX_SAMPLE_SIZE } from "./power.js";
 
 const field = (id) => document.getElementById(id);
 const form = field("design-form");
@@ -6,10 +6,20 @@ const chart = field("power-chart");
 const errorMessage = field("form-error");
 const downloadButton = field("download-csv");
 const auditJump = field("show-audit-row");
-const percentFormat = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 2 });
-const requestedPercentFormat = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 10 });
+const resultStatus = field("result-status");
+const calculationStatus = field("calculation-status");
+const staleNote = field("stale-note");
+const auditStaleNote = field("audit-stale-note");
+const staleMessage = staleNote.textContent;
+const percentFormats = Array.from({ length: 9 }, (_, index) => new Intl.NumberFormat("en", {
+  style: "percent", maximumFractionDigits: index + 2,
+}));
+const requestedPercentFormat = percentFormats.at(-1);
 const svgNamespace = "http://www.w3.org/2000/svg";
 let currentDesign = null;
+let activeWorker = null;
+
+const selectedRow = ({ firstMeeting, bestPower }) => firstMeeting ?? bestPower;
 
 function designFields(model) {
   const kind = model === "hypergeometric" ? "count" : "probability";
@@ -42,11 +52,28 @@ function clearError() {
   invalid?.removeAttribute("aria-errormessage");
 }
 
-function markStale() {
-  clearError();
-  field("stale-note").hidden = !currentDesign;
+function showPreviousResults(message) {
+  staleNote.textContent = auditStaleNote.textContent = message;
+  staleNote.hidden = auditStaleNote.hidden = !currentDesign;
   downloadButton.disabled = true;
   auditJump.hidden = true;
+}
+
+function stopCalculation() {
+  activeWorker?.terminate();
+  activeWorker = null;
+  calculationStatus.hidden = true;
+}
+
+function markStale() {
+  clearError();
+  stopCalculation();
+  showPreviousResults(staleMessage);
+  if (!currentDesign) {
+    field("result-placeholder").textContent = "Calculate the design to see results.";
+    field("result-placeholder").hidden = false;
+  }
+  resultStatus.textContent = staleMessage;
 }
 
 function loadExample() {
@@ -62,12 +89,34 @@ function loadExample() {
   runDesign();
 }
 
-function percent(value, roundedToEndpoint) {
+function percent(value, roundedToEndpoint, threshold, belowThreshold) {
   if (roundedToEndpoint) return value === 1 ? "≈100%" : "≈0%";
-  const label = percentFormat.format(value);
-  if (value > 0 && label === "0%") return "<0.01%";
-  if (value < 1 && label === "100%") return ">99.99%";
-  return label;
+  const label = percentFormats[0].format(value);
+  const limit = Number(threshold);
+  if (value > 0 && label === "0%" && (threshold === undefined || (belowThreshold && limit >= 0.0001))) {
+    return "<0.01%";
+  }
+  if (value < 1 && label === "100%" && (threshold === undefined || (!belowThreshold && limit <= 0.9999))) {
+    return ">99.99%";
+  }
+  if (threshold === undefined) return label;
+
+  const thresholdLabel = requestedPercentFormat.format(limit);
+  const thresholdPercent = Number.parseFloat(thresholdLabel);
+  for (const format of percentFormats) {
+    const candidate = format.format(value);
+    if ((Number.parseFloat(candidate) < thresholdPercent) === belowThreshold) return candidate;
+  }
+  return (belowThreshold ? "<" : "≥") + thresholdLabel;
+}
+
+function powerPercent(row, settings) {
+  return percent(row.power, row.powerRoundedToEndpoint, settings.targetPower, !row.meetsTarget);
+}
+
+function alphaPercent(row, settings) {
+  if (!row.achievedAlphaBelowNominal) return requestedPercentFormat.format(Number(settings.alpha));
+  return percent(row.achievedAlpha, row.achievedAlphaRoundedToEndpoint, settings.alpha, true);
 }
 
 function rejectionEvent(criticalCount, direction) {
@@ -149,22 +198,25 @@ function renderChart() {
 
 function renderAudit() {
   const { rows, firstMeeting, settings } = currentDesign;
+  const selected = selectedRow(currentDesign);
   const tableRows = document.createDocumentFragment();
   for (const row of rows) {
     const tr = document.createElement("tr");
     tr.id = "audit-row-" + row.sampleSize;
-    if (row === firstMeeting) {
-      tr.className = "first-meeting";
+    if (row.sampleSize === selected.sampleSize) {
+      tr.classList.add("selected-design");
+      if (firstMeeting) tr.classList.add("first-meeting");
       tr.tabIndex = -1;
     }
     const th = document.createElement("th");
     th.scope = "row";
     th.textContent = row.sampleSize;
+    if (row.sampleSize === selected.sampleSize) th.setAttribute("aria-label", row.sampleSize + ", selected design");
     tr.append(th);
     const cells = [
       rejectionEvent(row.criticalCount, settings.direction),
-      percent(row.achievedAlpha, row.achievedAlphaRoundedToEndpoint),
-      percent(row.power, row.powerRoundedToEndpoint),
+      alphaPercent(row, settings),
+      powerPercent(row, settings),
       row.meetsTarget ? "Yes" : "No"
     ];
     for (const value of cells) {
@@ -180,15 +232,17 @@ function renderAudit() {
   field("audit-table-frame").scrollTop = 0;
   field("probability-note").hidden = false;
   field("audit-caption").textContent = rows.length + (rows.length === 1 ? " candidate checked." : " candidates checked.")
-    + (firstMeeting ? " The first meeting the target is highlighted." : " No candidate met the target.");
+    + (firstMeeting
+      ? " The first meeting the target is highlighted."
+      : " No candidate met the target. The earliest sample size with the highest power is highlighted.");
 }
 
 function renderResults() {
-  const { bestPower, firstMeeting, settings } = currentDesign;
-  const selected = firstMeeting ?? bestPower;
+  const { firstMeeting, settings } = currentDesign;
+  const selected = selectedRow(currentDesign);
   const targetLabel = requestedPercentFormat.format(Number(settings.targetPower));
   const rejection = rejectionEvent(selected.criticalCount, settings.direction);
-  const powerLabel = percent(selected.power, selected.powerRoundedToEndpoint);
+  const powerLabel = powerPercent(selected, settings);
   const inspectionExample = settings.model === "hypergeometric" && settings.direction === "greater"
     && settings.populationSize === 120 && Number(settings.nullValue) === 12
     && Number(settings.alternativeValue) === 24;
@@ -198,29 +252,51 @@ function renderResults() {
   field("power-label").textContent = firstMeeting ? "Power" : "Highest power";
   field("achieved-power").textContent = powerLabel;
   field("power-caption").textContent = firstMeeting ? "Target " + targetLabel : "n = " + selected.sampleSize + " · target " + targetLabel;
-  field("attained-alpha").textContent = percent(selected.achievedAlpha, selected.achievedAlphaRoundedToEndpoint);
+  field("attained-alpha").textContent = alphaPercent(selected, settings);
   field("alpha-caption").textContent = "Nominal " + requestedPercentFormat.format(Number(settings.alpha));
   field("reject-rule").textContent = selected.criticalCount === null
     ? "At n = " + selected.sampleSize + ", no outcome can reject H₀ at the specified α."
     : "At n = " + selected.sampleSize + ", reject H₀ when " + rejection
       + (inspectionExample ? ", where X counts defective items in the sample." : ", where X is the observed success count.");
   field("inspection-context").hidden = !inspectionExample;
-  field("result-status").textContent = firstMeeting
+  resultStatus.textContent = firstMeeting
     ? "Minimum sample size " + firstMeeting.sampleSize + ", with power " + powerLabel + "."
     : "No sample size through " + settings.maxSampleSize + " reaches the " + targetLabel
       + " target. Highest power occurs at sample size " + selected.sampleSize + ".";
   field("result-content").hidden = false;
   field("result-placeholder").hidden = true;
-  field("stale-note").hidden = true;
+  staleNote.hidden = auditStaleNote.hidden = true;
   downloadButton.disabled = false;
-  auditJump.hidden = !firstMeeting;
+  auditJump.hidden = false;
   field("design-data").textContent = JSON.stringify(currentDesign);
   renderChart();
   renderAudit();
 }
 
+function showCalculationError(error, inputs) {
+  resultStatus.textContent = "";
+  showPreviousResults(staleMessage);
+  errorMessage.textContent = error.message;
+  errorMessage.hidden = false;
+  const input = inputs[error.field];
+  if (input) {
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-errormessage", "form-error");
+    input.focus();
+  }
+  if (!currentDesign) {
+    field("result-placeholder").textContent = "Check the design settings and try again.";
+    field("result-placeholder").hidden = false;
+  }
+}
+
 function runDesign() {
   clearError();
+  stopCalculation();
+  showPreviousResults("Showing previous results while the design is calculated.");
+  field("result-placeholder").hidden = true;
+  calculationStatus.hidden = false;
+  resultStatus.textContent = calculationStatus.textContent;
   const model = form.elements.model.value;
   const inputs = designFields(model);
   const settings = {
@@ -228,42 +304,50 @@ function runDesign() {
     direction: form.elements.direction.value,
     ...Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()])),
   };
-  let result;
+  const workerError = { message: "The calculation could not start or finish. Try again." };
   try {
-    result = analyzeDesign(settings);
-  } catch (error) {
-    if (!error.field) throw error;
-    errorMessage.textContent = error.message;
-    errorMessage.hidden = false;
-    const input = inputs[error.field];
-    if (input) {
-      input.setAttribute("aria-invalid", "true");
-      input.setAttribute("aria-errormessage", "form-error");
-      input.focus();
-    }
-    if (!currentDesign) field("result-placeholder").textContent = "Check the design settings and try again.";
-    return;
+    const worker = new Worker(new URL("./design-worker.js", import.meta.url), { type: "module" });
+    activeWorker = worker;
+    worker.onmessage = ({ data: { result, error } }) => {
+      if (activeWorker !== worker) return;
+      stopCalculation();
+      if (error) {
+        showCalculationError(error, inputs);
+        return;
+      }
+      settings.maxSampleSize = Number(settings.maxSampleSize);
+      settings.populationSize = model === "hypergeometric" ? Number(settings.populationSize) : null;
+      currentDesign = { settings, ...result };
+      renderResults();
+    };
+    worker.onerror = () => {
+      if (activeWorker !== worker) return;
+      stopCalculation();
+      showCalculationError(workerError, inputs);
+    };
+    worker.postMessage(settings);
+  } catch {
+    stopCalculation();
+    showCalculationError(workerError, inputs);
   }
-  settings.maxSampleSize = Number(settings.maxSampleSize);
-  settings.populationSize = model === "hypergeometric" ? Number(settings.populationSize) : null;
-  currentDesign = { settings, ...result };
-  renderResults();
 }
 
 function downloadCsv() {
   const { rows, settings, firstMeeting } = currentDesign;
+  const selected = selectedRow(currentDesign);
   const headers = [
     "model", "direction", "population_size", "null_value", "alternative_value", "nominal_alpha",
     "target_power", "max_sample_size", "sample_size", "critical_count",
     "comparison", "attained_alpha", "power", "meets_target", "first_meeting",
-    "attained_alpha_rounded_endpoint", "power_rounded_endpoint"
+    "attained_alpha_rounded_endpoint", "power_rounded_endpoint", "selected_design"
   ];
   const data = rows.map((row) => [
     settings.model, settings.direction, settings.populationSize || "", settings.nullValue,
     settings.alternativeValue, settings.alpha, settings.targetPower, settings.maxSampleSize,
     row.sampleSize, row.criticalCount ?? "", row.criticalCount === null ? "" : (settings.direction === "greater" ? ">=" : "<="),
     row.achievedAlpha, row.power, row.meetsTarget, row.sampleSize === firstMeeting?.sampleSize,
-    Boolean(row.achievedAlphaRoundedToEndpoint), Boolean(row.powerRoundedToEndpoint)
+    Boolean(row.achievedAlphaRoundedToEndpoint), Boolean(row.powerRoundedToEndpoint),
+    row.sampleSize === selected.sampleSize
   ]);
   const csv = [headers, ...data].map((row) => row.join(",")).join("\r\n") + "\r\n";
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -287,7 +371,7 @@ form.addEventListener("input", (event) => {
 field("use-example").addEventListener("click", loadExample);
 downloadButton.addEventListener("click", downloadCsv);
 auditJump.addEventListener("click", () => {
-  const row = field("audit-row-" + currentDesign.firstMeeting.sampleSize);
+  const row = field("audit-row-" + selectedRow(currentDesign).sampleSize);
   row.focus({ preventScroll: true });
   row.scrollIntoView({ block: "center", inline: "nearest" });
 });

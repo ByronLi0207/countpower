@@ -104,9 +104,9 @@
           <span class="result-model" id="result-model">Finite population</span>
         </div>
         <div class="result-placeholder" id="result-placeholder">
-          <p>Calculating the example design…</p>
           <noscript><p>Enable JavaScript to calculate a design.</p></noscript>
         </div>
+        <p class="stale-note" id="calculation-status" hidden>Calculating design…</p>
         <p class="stale-note" id="stale-note" hidden>Inputs changed. Calculate the design to update these results.</p>
         <div id="result-content" hidden>
           <div class="metrics">
@@ -156,6 +156,7 @@
         </div>
         <button type="button" class="outline-button" id="download-csv" disabled>Download CSV</button>
       </div>
+      <p class="stale-note" id="audit-stale-note" hidden>Inputs changed. Calculate the design to update these results.</p>
       <div class="table-frame" id="audit-table-frame" role="region" aria-labelledby="audit-heading" tabindex="0" hidden>
         <table>
           <caption class="visually-hidden">Power and attained alpha at each candidate sample size</caption>
@@ -171,7 +172,7 @@
           <tbody id="audit-body"></tbody>
         </table>
       </div>
-      <p class="hint" id="probability-note" hidden>Displayed and exported probabilities are rounded. The ≈ mark and CSV endpoint flags identify values rounded to 0% or 100%. Rejection and target decisions use exact comparisons.</p>
+      <p class="hint" id="probability-note" hidden>Percentages are rounded for display. The ≈ mark and CSV endpoint flags indicate an interior probability represented numerically as 0 or 1. The labels &lt;0.01% and &gt;99.99% can appear for values stored strictly between 0 and 1. Rejection and target decisions use exact comparisons.</p>
     </section>
 
     <section class="method" id="method" aria-labelledby="method-heading">

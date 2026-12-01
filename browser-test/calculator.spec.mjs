@@ -24,9 +24,10 @@ async function expectCsvMatchesDesign(page, settings) {
     "model", "direction", "population_size", "null_value", "alternative_value", "nominal_alpha",
     "target_power", "max_sample_size", "sample_size", "critical_count", "comparison",
     "attained_alpha", "power", "meets_target", "first_meeting", "attained_alpha_rounded_endpoint",
-    "power_rounded_endpoint",
+    "power_rounded_endpoint", "selected_design",
   ]);
-  const { rows, firstMeeting } = analyzeDesign(settings);
+  const { rows, firstMeeting, bestPower } = analyzeDesign(settings);
+  const selected = firstMeeting ?? bestPower;
   const comparison = settings.direction === "greater" ? ">=" : "<=";
   expect(records).toEqual(rows.map((row) => [
     settings.model, settings.direction, settings.populationSize ?? "", settings.nullValue,
@@ -34,6 +35,7 @@ async function expectCsvMatchesDesign(page, settings) {
     row.sampleSize, row.criticalCount ?? "", row.criticalCount === null ? "" : comparison,
     row.achievedAlpha, row.power, row.meetsTarget, row.sampleSize === firstMeeting?.sampleSize,
     Boolean(row.achievedAlphaRoundedToEndpoint), Boolean(row.powerRoundedToEndpoint),
+    row.sampleSize === selected.sampleSize,
   ].map(String)));
 }
 
@@ -51,6 +53,7 @@ test("shows the finite-population preset and exports the complete engine audit",
   await expect(page.getByRole("img", { name: "Exact power by sample size" })).toBeVisible();
   await expect(page.locator("#audit-body tr")).toHaveCount(120);
   await expect(page.locator("#audit-body tr.first-meeting").getByRole("rowheader")).toHaveText("47");
+  await expect(page.locator("#audit-body tr.selected-design").getByRole("rowheader")).toHaveText("47");
 
   await page.locator("#show-audit-row").press("Enter");
   const firstMeetingRow = page.locator("#audit-row-47");
@@ -93,6 +96,8 @@ test("disables downloads for edited or invalid inputs until recalculation", asyn
   await expect(download).toBeEnabled();
   await maximum.fill("121");
   await expect(page.locator("#stale-note")).toBeVisible();
+  await expect(page.locator("#audit-stale-note")).toBeVisible();
+  await expect(page.locator("#result-status")).toContainText("Inputs changed");
   await expect(page.locator("#show-audit-row")).toBeHidden();
   await expect(download).toBeDisabled();
   await calculate.click();
@@ -108,6 +113,7 @@ test("disables downloads for edited or invalid inputs until recalculation", asyn
   await expect(error).toBeHidden();
   await expect(maximum).not.toHaveAttribute("aria-invalid", "true");
   await expect(page.locator("#stale-note")).toBeHidden();
+  await expect(page.locator("#audit-stale-note")).toBeHidden();
   await expect(page.locator("#audit-body tr")).toHaveCount(60);
   await expect(download).toBeEnabled();
 });
@@ -126,8 +132,98 @@ test("selects the exact highest-power row for an unattained 100% target", async 
   await expect(page.locator("#achieved-power")).toHaveText("≈100%");
   await expect(page.locator("#audit-body tr").last()).toContainText("≈100%");
   await expect(page.locator("#audit-body tr.first-meeting")).toHaveCount(0);
-  await expect(page.locator("#show-audit-row")).toBeHidden();
+  const selectedRow = page.locator("#audit-body tr.selected-design");
+  await expect(selectedRow.getByRole("rowheader")).toContainText("100");
+  await expect(selectedRow).toHaveAttribute("id", "audit-row-100");
+  await page.locator("#show-audit-row").press("Enter");
+  await expect(selectedRow).toBeFocused();
+  await expect(selectedRow).toBeInViewport();
   await expectCsvMatchesDesign(page, {
     ...binomialExample, nullValue: "0", alternativeValue: "0.5", targetPower: "1", maxSampleSize: 100,
   });
+});
+
+test("keeps values on the correct side of near-equal thresholds in the summary and audit", async ({ page }) => {
+  const settings = {
+    ...binomialExample, nullValue: "0.04999", alternativeValue: "0.79999",
+    alpha: "0.049999", maxSampleSize: 1,
+  };
+  await page.getByRole("radio", { name: "Binomial" }).check();
+  await page.locator("#null-probability").fill(settings.nullValue);
+  await page.locator("#alternative-probability").fill(settings.alternativeValue);
+  await page.getByLabel("Significance level").fill(settings.alpha);
+  await page.getByLabel("Maximum sample size").fill(String(settings.maxSampleSize));
+  await page.getByRole("button", { name: "Calculate design" }).click();
+
+  await expect(page.locator("#minimum-sample-size")).toHaveText("None");
+  await expect(page.locator("#power-caption")).toContainText("target 80%");
+  await expect(page.locator("#achieved-power")).toHaveText("79.999%");
+  await expect(page.locator("#alpha-caption")).toHaveText("Nominal 4.9999%");
+  await expect(page.locator("#attained-alpha")).toHaveText("4.999%");
+  const auditRow = page.locator("#audit-row-1");
+  for (const value of ["4.999%", "79.999%", "No"]) {
+    await expect(auditRow.getByRole("cell", { name: value, exact: true })).toBeVisible();
+  }
+  await expectCsvMatchesDesign(page, settings);
+
+  await page.locator("#alternative-probability").fill("0.99995");
+  await page.getByLabel("Target power").fill("0.99999");
+  await page.getByRole("button", { name: "Calculate design" }).click();
+  await expect(page.locator("#power-caption")).toContainText("target 99.999%");
+  await expect(page.locator("#minimum-sample-size")).toHaveText("None");
+  await expect(page.locator("#achieved-power")).toHaveText("99.995%");
+});
+
+test("keeps inputs editable while calculating and ignores a result for edited inputs", async ({ page }) => {
+  await page.evaluate(() => {
+    // Buffer a real worker response so the pending and stale checks do not depend on CPU speed.
+    const BrowserWorker = window.Worker;
+    window.Worker = class extends BrowserWorker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("message", (event) => {
+          event.stopImmediatePropagation();
+          window.heldCalculationRows = event.data.result?.rows.length;
+          window.deliverHeldResult = () => {
+            this.dispatchEvent(new MessageEvent("message", { data: event.data }));
+          };
+        }, { once: true });
+      }
+    };
+    window.restoreBrowserWorker = () => { window.Worker = BrowserWorker; };
+  });
+
+  const max = page.getByLabel("Maximum sample size");
+  const calculate = page.getByRole("button", { name: "Calculate design" });
+  const download = page.getByRole("button", { name: "Download CSV" });
+  const pending = page.locator("#calculation-status");
+  const status = page.locator("#result-status");
+  const auditRows = page.locator("#audit-body tr");
+  await page.getByRole("radio", { name: "Binomial" }).check();
+  await page.locator("#null-probability").fill("0.123456789012");
+  await page.locator("#alternative-probability").fill("0.234567890123");
+  await max.fill("500");
+  await calculate.click();
+  await expect(pending).toBeVisible();
+  await expect(pending).toContainText("Calculating design");
+  await expect(download).toBeDisabled();
+  await expect(page.locator("#show-audit-row")).toBeHidden();
+  await page.waitForFunction(() => typeof window.deliverHeldResult === "function");
+  expect(await page.evaluate(() => window.heldCalculationRows)).toBe(500);
+  await max.fill("30");
+  await expect(max).toHaveValue("30");
+  await expect(status).toContainText("Inputs changed");
+  await expect(page.locator("#audit-stale-note")).toBeVisible();
+  await page.evaluate(() => {
+    window.deliverHeldResult();
+    window.restoreBrowserWorker();
+  });
+  await expect(download).toBeDisabled();
+  await expect(auditRows).toHaveCount(120);
+
+  await calculate.click();
+  await expect(auditRows).toHaveCount(30);
+  await expect(pending).toBeHidden();
+  await expect(page.locator("#audit-stale-note")).toBeHidden();
+  await expect(download).toBeEnabled();
 });

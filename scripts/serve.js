@@ -12,6 +12,7 @@ const types = {
   "styles.css": "text/css; charset=utf-8",
   "ui.js": "text/javascript; charset=utf-8",
   "power.js": "text/javascript; charset=utf-8",
+  "design-worker.js": "text/javascript; charset=utf-8",
 };
 
 const server = createServer(async (request, response) => {

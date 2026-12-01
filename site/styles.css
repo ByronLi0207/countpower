@@ -248,8 +248,8 @@ th, td { padding: .51rem .68rem; white-space: nowrap; }
 thead th { position: sticky; top: 0; background: #f7f4fb; color: var(--muted); font-weight: 670; }
 tbody th { font-weight: 650; }
 tbody th, tbody td { border-top: 1px solid var(--line); }
-.first-meeting th, .first-meeting td { background: var(--accent-soft); }
-.first-meeting:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.selected-design th, .selected-design td { background: var(--accent-soft); }
+.selected-design:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .met-target { color: var(--green); font-weight: 650; }
 
 .method { margin-block: 2.25rem 1.6rem; }
