@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Save and open browser designs as CLI-compatible JSON, preserving decimal inputs and keeping export actions tied to matching results.
+- Validate saved design keys, add a runnable binomial JSON example, and canonicalize integer CSV settings.
+- Share the finite-lot preset between the calculator and CLI, document Linux browser setup, and keep generated design files in the ignored output directory.
+- Tighten the README preview around the result, power curve, and selected audit row.
 - Keep defect wording tied to the inspection preset and show a live legal sample limit, with an explicit action to use it.
 - Replay a saved design from JSON using the same engine and versioned CSV serializer as the browser.
 - Normalize validated CSV settings, add independent binomial sequence-enumeration tests, and document the remaining CSV input fields.

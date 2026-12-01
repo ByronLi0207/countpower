@@ -105,11 +105,32 @@ For the 47-item inspection row, the following probabilities are shown to six dec
 
 ## Replaying a saved design
 
-Run `node examples/custom-design.js examples/custom-design.json > custom-design.csv`
-from the project root. The command reads a JSON object and writes the versioned
-CSV. It validates settings with `analyzeDesign` and uses the browser's CSV
-serializer. Keep decimals such as `"0.05"` in strings to preserve the exact
-decimal intent. Use integers for lot size, lot counts, and the search bound.
+Use **Save design JSON** for a calculated design, then **Open design JSON** in
+the browser or pass the same settings file to the CLI. Both routes use the same
+settings validator and calculation engine. The CLI writes the versioned CSV.
+
+```sh
+mkdir -p output
+node examples/custom-design.js examples/custom-design.json > output/custom-design.csv
+node examples/custom-design.js examples/custom-binomial.json > output/binomial-design.csv
+```
+
+The file is a single JSON object. All applicable keys below are required.
+Unknown keys are rejected. Integer fields accept JSON integers or strings of
+digits. CSV integer fields use canonical numeric spelling, so a lot size of
+`"060"` exports as `60`. Probability fields accept numbers or decimal strings
+with up to 12 places. Strings such as `"0.050"` preserve the entered decimal
+spelling when a design is saved.
+
+| JSON key | Type and allowed values |
+| --- | --- |
+| `model` | String. Use `binomial` for independent trials or `hypergeometric` for a finite lot. |
+| `direction` | String. Use `greater` when the planning alternative is above the null boundary or `less` when it is below. |
+| `populationSize` | Finite-lot integer from 1 through 1,000,000. Omit for `binomial`. |
+| `nullValue`, `alternativeValue` | For a finite lot, integer success counts from 0 through `populationSize`. For binomial trials, success probabilities from 0 through 1. The alternative must be strictly on the selected side of the null boundary. |
+| `alpha` | Probability strictly between 0 and 1. |
+| `targetPower` | Probability greater than 0 and at most 1. |
+| `maxSampleSize` | Integer from 1 through 500, also no greater than `populationSize` for a finite lot. |
 
 The [saved example](../examples/custom-design.json) specifies a finite lot of
 60, a lower alternative, 18 marked items at the null boundary, 8 at the
@@ -117,6 +138,8 @@ planning alternative, and a search through 45 draws. Alpha is 0.05 and target
 power is 0.80. The first qualifying row has n = 25 and rejects at a count of
 4 or fewer. Base R gives attained alpha of about 0.041246 and power of about
 0.815910 with `phyper(4, 18, 42, 25)` and `phyper(4, 8, 52, 25)`.
+The [binomial JSON](../examples/custom-binomial.json) reproduces the response
+example below.
 
 ## Binomial response example
 

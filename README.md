@@ -4,7 +4,7 @@ CountPower is a browser calculator for exact one-sided power and minimum sample 
 
 [Run the calculator locally](#run-the-calculator-locally) · [Run the tests](#verify-a-local-copy) · [View the worked CSV](docs/inspection-example.csv)
 
-![CountPower running the finite-lot example with the selected 47-item row highlighted in the audit. The attained alpha is 4.19% and power is 81.20%.](docs/countpower.png)
+![The CountPower results, power curve, and selected audit row for the finite-lot example. At 47 draws, reject at 8 or more, with 4.19% attained alpha and 81.2% power.](docs/countpower.png)
 
 When planning a binary-outcome study or a finite-lot inspection, a single sample-size estimate can hide a change in the rejection threshold. CountPower shows the cutoff, attained significance level, and power at every candidate sample size. The plot marks the selected design, and the full search is available as a CSV. The calculator uses no third-party runtime packages or external data.
 
@@ -37,7 +37,7 @@ npm exec -- playwright install --only-shell chromium firefox webkit
 npm run test:browser
 ```
 
-Playwright is a browser-test dependency. See [browser setup](CONTRIBUTING.md#browser-tests) and [Firefox on macOS](CONTRIBUTING.md#firefox-on-macos).
+Playwright is a browser-test dependency. On a fresh supported Linux machine, add `--with-deps` to the browser installation command to install its system libraries. See [browser setup](CONTRIBUTING.md#browser-tests) and [Firefox on macOS](CONTRIBUTING.md#firefox-on-macos).
 
 ## One-command example
 
@@ -63,16 +63,25 @@ To regenerate the worked audit from the command line, run `node examples/finite-
 
 ### Replay a custom design
 
-Keep your design inputs in JSON and use decimal strings for probabilities and thresholds. Run the saved example from the project root:
+Use **Save design JSON** to keep the settings behind a calculated audit. Use
+**Open design JSON** to recalculate them in the browser. File contents stay in
+your browser. The save and CSV buttons require results that match the current
+settings.
+
+From the project root, run either saved example and write the audit to the
+ignored `output/` directory:
 
 ```sh
-node examples/custom-design.js examples/custom-design.json > custom-design.csv
+mkdir -p output
+node examples/custom-design.js examples/custom-design.json > output/custom-design.csv
+node examples/custom-design.js examples/custom-binomial.json > output/binomial-design.csv
 ```
 
-This lower-tail finite-lot design compares a null boundary of 18 marked items
+The lower-tail finite-lot design compares a null boundary of 18 marked items
 with an alternative of 8 in a lot of 60. The first qualifying sample size is
-**25**, with rejection at **4 or fewer** marked items. The CLI uses the same
-engine and CSV serializer as the browser. [Saved design inputs](examples/custom-design.json) · [Input and CSV field guide](docs/method.md#replaying-a-saved-design)
+**25**, with rejection at **4 or fewer** marked items. The binomial JSON gives
+the 35-trial design below. Use decimal strings to preserve your intended
+probabilities. [Finite-lot JSON](examples/custom-design.json) · [Binomial JSON](examples/custom-binomial.json) · [JSON and CSV field guide](docs/method.md#replaying-a-saved-design)
 
 ### Binomial example
 
