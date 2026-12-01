@@ -1,8 +1,11 @@
-import { MAX_SAMPLE_SIZE } from "./power.js";
+import { MAX_POPULATION_SIZE, MAX_SAMPLE_SIZE } from "./power.js";
 import { serializeDesignCsv } from "./design-csv.js";
 
 const field = (id) => document.getElementById(id);
 const form = field("design-form");
+const populationSize = field("population-size");
+const sampleMaximum = field("sample-maximum");
+const useLimitButton = field("use-limit");
 const chart = field("power-chart");
 const errorMessage = field("form-error");
 const downloadButton = field("download-csv");
@@ -27,6 +30,8 @@ let currentDesign = null;
 let currentSettingsKey = null;
 let activeWorker = null;
 let pendingSettingsKey = null;
+let inspectionPreset = true;
+let sampleMaximumEdited = false;
 
 const selectedRow = ({ firstMeeting, bestPower }) => firstMeeting ?? bestPower;
 const targetVerdict = ({ meetsTarget }) => meetsTarget ? "Target met" : "Target not met";
@@ -50,9 +55,33 @@ function updateModelFields() {
   field("model-hint").textContent = finite
     ? "Draw uniformly from a fixed lot without replacement."
     : "Count successes across independent trials with a fixed probability.";
-  field("maximum-hint").textContent = finite
-    ? "Search from 1 to this limit, up to " + MAX_SAMPLE_SIZE + " or the population size."
-    : "Search from 1 to this limit, up to " + MAX_SAMPLE_SIZE + ".";
+}
+
+function setInspectionPreset(active) {
+  inspectionPreset = active;
+  field("whole-lot-hint").textContent = (active
+    ? "The inspection example uses defective-item counts for the whole lot."
+    : "Enter success counts for the whole lot.") + " K₁ is the count used to calculate power.";
+}
+
+function sampleLimit() {
+  if (form.elements.model.value === "binomial") return MAX_SAMPLE_SIZE;
+  const value = populationSize.value.trim();
+  const population = Number(value);
+  if (!/^\d+$/.test(value) || population < 1 || population > MAX_POPULATION_SIZE) return null;
+  return Math.min(population, MAX_SAMPLE_SIZE);
+}
+
+function updateSampleLimit() {
+  const limit = sampleLimit();
+  const hint = field("maximum-hint");
+  const message = limit === null ? "Enter a valid population size to see the limit."
+    : "The current limit is " + limit + (limit === 1 ? " draw." : " draws.");
+  if (hint.textContent !== message) hint.textContent = message;
+  useLimitButton.disabled = limit === null;
+  if (limit !== null && !sampleMaximumEdited) {
+    sampleMaximum.value = Math.min(Number(sampleMaximum.defaultValue), limit);
+  }
 }
 
 function clearError() {
@@ -100,15 +129,16 @@ function markStale() {
 }
 
 function loadExample() {
-  let inputValues;
-  if (form.elements.model.value === "hypergeometric") {
-    inputValues = { "population-size": "120", "null-count": "12", "alternative-count": "24" };
-  } else {
-    inputValues = { "null-probability": "0.20", "alternative-probability": "0.40" };
-  }
-  Object.assign(inputValues, { alpha: "0.05", "target-power": "0.80", "sample-maximum": "120" });
+  const finite = form.elements.model.value === "hypergeometric";
+  const inputValues = finite
+    ? { "population-size": "120", "null-count": "12", "alternative-count": "24" }
+    : { "null-probability": "0.20", "alternative-probability": "0.40" };
+  Object.assign(inputValues, { alpha: "0.05", "target-power": "0.80" });
   for (const [id, value] of Object.entries(inputValues)) field(id).value = value;
   form.elements.direction.value = "greater";
+  setInspectionPreset(finite);
+  sampleMaximumEdited = false;
+  updateSampleLimit();
   runDesign();
 }
 
@@ -281,16 +311,13 @@ function renderAudit() {
       : " No candidate met the target. The earliest sample size with the highest power is marked Selected.");
 }
 
-function renderResults() {
+function renderResults(inspectionExample) {
   const { firstMeeting, settings } = currentDesign;
   const selected = selectedRow(currentDesign);
   const targetLabel = requestedPercentFormat.format(Number(settings.targetPower));
   const rejection = rejectionEvent(selected.criticalCount, settings.direction);
   const powerLabel = powerPercent(selected, settings);
   const finite = settings.model === "hypergeometric";
-  const inspectionExample = finite && settings.direction === "greater"
-    && settings.populationSize === 120 && Number(settings.nullValue) === 12
-    && Number(settings.alternativeValue) === 24;
   const parameter = finite ? "K" : "p";
   const nullComparison = settings.direction === "greater" ? "≤" : "≥";
   const nullValue = finite ? Number(settings.nullValue) : settings.nullValue;
@@ -354,7 +381,8 @@ function runDesign() {
     direction: form.elements.direction.value,
     ...Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()])),
   };
-  const settingsKey = JSON.stringify(settings);
+  const inspectionExample = inspectionPreset;
+  const settingsKey = JSON.stringify([settings, inspectionExample]);
   if (settingsKey === pendingSettingsKey) return;
 
   const matchesCurrent = settingsKey === currentSettingsKey;
@@ -381,7 +409,7 @@ function runDesign() {
       settings.populationSize = model === "hypergeometric" ? Number(settings.populationSize) : null;
       currentDesign = { settings, ...result };
       currentSettingsKey = settingsKey;
-      renderResults();
+      renderResults(inspectionExample);
     };
     worker.onerror = () => {
       if (activeWorker !== worker) return;
@@ -412,7 +440,21 @@ form.addEventListener("submit", (event) => {
   runDesign();
 });
 form.addEventListener("input", (event) => {
-  if (event.target.name === "model") updateModelFields();
+  const input = event.target;
+  if (input.name === "model") updateModelFields();
+  if (inspectionPreset && (input.name === "model" || input.name === "direction"
+    || input === populationSize || input.id === "null-count" || input.id === "alternative-count")) {
+    setInspectionPreset(false);
+  }
+  if (input === sampleMaximum) sampleMaximumEdited = true;
+  if (input.name === "model" || input === populationSize) updateSampleLimit();
+  markStale();
+});
+useLimitButton.addEventListener("click", () => {
+  sampleMaximumEdited = true;
+  const limit = String(sampleLimit());
+  if (sampleMaximum.value === limit) return;
+  sampleMaximum.value = limit;
   markStale();
 });
 field("use-example").addEventListener("click", loadExample);
@@ -440,4 +482,5 @@ const auditResize = new ResizeObserver(() => {
 });
 auditResize.observe(auditFrame);
 auditResize.observe(auditFrame.querySelector("table"));
+updateSampleLimit();
 runDesign();

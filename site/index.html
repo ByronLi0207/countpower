@@ -56,8 +56,9 @@
 
           <div class="model-fields" id="finite-fields">
             <label class="field" for="population-size">Population size <span class="symbol">N</span>
-              <input type="text" inputmode="numeric" id="population-size" value="120" autocomplete="off" required>
+              <input type="text" inputmode="numeric" id="population-size" value="120" autocomplete="off" aria-describedby="population-hint" required>
             </label>
+            <p class="hint" id="population-hint">Enter a lot size from 1 to 1,000,000 items.</p>
             <div class="field-pair">
               <label class="field" for="null-count">Null boundary <span class="symbol">K₀</span>
                 <input type="text" inputmode="numeric" id="null-count" value="12" autocomplete="off" aria-describedby="whole-lot-hint" required>
@@ -66,7 +67,7 @@
                 <input type="text" inputmode="numeric" id="alternative-count" value="24" autocomplete="off" aria-describedby="whole-lot-hint" required>
               </label>
             </div>
-            <p class="hint" id="whole-lot-hint">Enter success counts for the whole lot. K₁ is the count used to calculate power.</p>
+            <p class="hint" id="whole-lot-hint">The inspection example uses defective-item counts for the whole lot. K₁ is the count used to calculate power.</p>
           </div>
 
           <div class="model-fields" id="binomial-fields" hidden>
@@ -78,7 +79,7 @@
                 <input type="text" inputmode="decimal" id="alternative-probability" value="0.40" autocomplete="off" aria-describedby="binomial-probability-hint" required>
               </label>
             </div>
-            <p class="hint" id="binomial-probability-hint">Enter success probabilities. p₁ is the probability used to calculate power.</p>
+            <p class="hint" id="binomial-probability-hint">Enter success probabilities with up to 12 decimal places. p₁ is the probability used to calculate power.</p>
           </div>
 
           <div class="field-pair">
@@ -90,12 +91,15 @@
             </label>
           </div>
 
-          <p class="hint probability-input-hint" id="probability-input-hint">Enter decimals such as 0.05 for 5%. Use 0 &lt; α &lt; 1 and 0 &lt; target power ≤ 1.</p>
+          <p class="hint probability-input-hint" id="probability-input-hint">Enter decimals such as 0.05 for 5%, with up to 12 decimal places. Use 0 &lt; α &lt; 1 and 0 &lt; target power ≤ 1.</p>
 
           <label class="field" for="sample-maximum">Maximum sample size
             <input type="text" inputmode="numeric" id="sample-maximum" value="120" autocomplete="off" aria-describedby="maximum-hint" required>
           </label>
-          <p class="hint maximum-hint" id="maximum-hint">Search from 1 to this limit, up to 500 or the population size.</p>
+          <div class="sample-limit">
+            <p class="hint" id="maximum-hint" role="status">The current limit is 120 draws.</p>
+            <button class="quiet-button" id="use-limit" type="button" aria-controls="sample-maximum" aria-describedby="maximum-hint">Use limit</button>
+          </div>
 
           <p id="form-error" class="form-error" role="alert" hidden></p>
           <button class="primary-button" id="run-design" type="submit">
@@ -151,7 +155,7 @@
             </dl>
             <p class="hint" id="hypothesis-note"></p>
             <p class="hint" id="fixed-sample-note">Choose the sample size before observing outcomes and apply its cutoff once. Checking cutoffs repeatedly as data accumulate can inflate the false-alert rate.</p>
-            <p class="hint" id="inspection-context" hidden>For this inspection, attained α is the modeled false-alert probability and power is the probability of flagging the assumed alternative lot. Follow your formal lot-release procedure.</p>
+            <p class="hint" id="inspection-context" hidden>In the inspection example, attained α is the probability of falsely flagging the lot at K₀. Power is the probability of flagging a lot with K₁ defective items. Follow your formal lot-release procedure.</p>
           </div>
           <div class="chart-block">
             <div class="chart-heading">

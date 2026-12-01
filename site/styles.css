@@ -83,8 +83,8 @@ h3 { font-size: .94rem; letter-spacing: -.018em; }
 }
 .quiet-button { border: 1px solid transparent; margin-right: -.45rem; }
 .outline-button { border: 1px solid #dcd1f3; padding-inline: .75rem; }
-.quiet-button:hover, .outline-button:hover:not(:disabled) { background: var(--accent-soft); }
-.outline-button:disabled { opacity: .52; }
+.quiet-button:hover:not(:disabled), .outline-button:hover:not(:disabled) { background: var(--accent-soft); }
+.quiet-button:disabled, .outline-button:disabled { opacity: .52; }
 
 form { display: grid; gap: .92rem; }
 fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
@@ -149,7 +149,8 @@ legend { margin-bottom: .35rem; padding: 0; }
 .symbol { color: var(--muted); font-weight: 580; white-space: nowrap; }
 .hint { color: var(--muted); font-size: .77rem; line-height: 1.45; }
 fieldset .hint { margin-top: .38rem; }
-.maximum-hint, .probability-input-hint { margin-top: -.62rem; }
+.sample-limit, .probability-input-hint { margin-top: -.62rem; }
+.sample-limit { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .form-error { color: var(--danger); font-size: .83rem; font-weight: 630; }
 .primary-button {
   display: flex;

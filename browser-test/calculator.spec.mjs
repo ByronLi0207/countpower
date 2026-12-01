@@ -52,6 +52,8 @@ test("shows the finite-population preset and exports the complete engine audit",
   await expect(page.locator("#achieved-power")).toHaveText(/^81\.20?%$/);
   await expect(page.locator("#attained-alpha")).toHaveText("4.19%");
   await expect(page.locator("#reject-rule")).toContainText("X ≥ 8");
+  await expect(page.locator("#reject-rule")).toContainText("defective items");
+  await expect(page.locator("#inspection-context")).toBeVisible();
   await expect(page.locator("#result-null")).toHaveText("H₀: K ≤ 12");
   await expect(page.locator("#result-alternative")).toHaveText("K = 24");
   await expect(page.locator("#hypothesis-note")).toContainText("whole lot (N = 120)");
@@ -74,6 +76,92 @@ test("shows the finite-population preset and exports the complete engine audit",
   const actual = await expectCsvMatchesDesign(page, finiteExample);
   const worked = await readFile(new URL("../docs/inspection-example.csv", import.meta.url), "utf8");
   expect(actual).toBe(worked.trimEnd().replaceAll("\r\n", "\n"));
+});
+
+test("uses generic success counts when the inspection numbers are entered manually", async ({ page }) => {
+  const calculate = page.getByRole("button", { name: "Calculate design" });
+  const loadExample = page.getByRole("button", { name: "Load example" });
+  const rule = page.locator("#reject-rule");
+  const context = page.locator("#inspection-context");
+
+  for (const [id, intermediate, original] of [
+    ["population-size", "121", "120"],
+    ["null-count", "11", "12"],
+    ["alternative-count", "23", "24"],
+  ]) {
+    await expect(context).toBeVisible();
+    await page.locator("#" + id).fill(intermediate);
+    await page.locator("#" + id).fill(original);
+    await calculate.click();
+    await expect(rule).toContainText("observed success count");
+    await expect(page.locator("#hypothesis-note")).toContainText("successes in the whole lot (N = 120)");
+    await expect(context).toBeHidden();
+    await expect(page.locator("#minimum-sample-size")).toHaveText("47");
+    await loadExample.click();
+    await expect(rule).toContainText("defective items");
+  }
+
+  await page.getByRole("radio", { name: "Binomial" }).check();
+  await page.getByRole("radio", { name: "Finite population" }).check();
+  await calculate.click();
+  await expect(rule).toContainText("observed success count");
+  await expect(context).toBeHidden();
+});
+
+test("clamps an untouched sample maximum and shows each model's current limit", async ({ page }) => {
+  const population = page.locator("#population-size");
+  const maximum = page.getByLabel("Maximum sample size");
+  const useLimit = page.getByRole("button", { name: "Use limit" });
+  const limitDescription = /current limit is /i;
+
+  await expect(maximum).toHaveAccessibleDescription(/current limit is 120 draws/i);
+  await expect(population).toHaveAccessibleDescription(/1,000,000/);
+  await expect(page.getByLabel("Significance level")).toHaveAccessibleDescription(/12 decimal places/i);
+  await expect(page.getByLabel("Target power")).toHaveAccessibleDescription(/12 decimal places/i);
+  await population.fill("000000000000000000000000000000000000000000060");
+  await expect(maximum).toHaveValue("60");
+  await expect(maximum).toHaveAccessibleDescription(/current limit is 60 draws/i);
+  await page.getByRole("button", { name: "Calculate design" }).click();
+  await expect(page.locator("#audit-body tr")).toHaveCount(60);
+
+  await population.fill("1e3");
+  await expect(maximum).not.toHaveAccessibleDescription(limitDescription);
+  await expect(useLimit).toBeDisabled();
+  await population.fill("1000001");
+  await expect(maximum).not.toHaveAccessibleDescription(limitDescription);
+  await expect(useLimit).toBeDisabled();
+  await population.fill("1000000");
+  await expect(maximum).toHaveAccessibleDescription(/current limit is 500 draws/i);
+  await expect(useLimit).toBeEnabled();
+
+  await page.getByRole("radio", { name: "Binomial" }).check();
+  await expect(maximum).toHaveAccessibleDescription(/current limit is 500 draws/i);
+  await expect(page.locator("#null-probability")).toHaveAccessibleDescription(/12 decimal places/i);
+  await expect(page.locator("#alternative-probability")).toHaveAccessibleDescription(/12 decimal places/i);
+});
+
+test("keeps an edited sample maximum until the user chooses the limit", async ({ page }) => {
+  const population = page.locator("#population-size");
+  const maximum = page.getByLabel("Maximum sample size");
+  const calculate = page.getByRole("button", { name: "Calculate design" });
+
+  await maximum.fill("91");
+  await population.fill("60");
+  await expect(maximum).toHaveValue("91");
+  await expect(maximum).toHaveAccessibleDescription(/current limit is 60 draws/i);
+  await calculate.click();
+  await expect(page.getByRole("alert")).toContainText("Maximum sample size must be an integer from 1 to 60.");
+  await expect(maximum).toBeFocused();
+
+  await page.getByRole("button", { name: "Use limit" }).click();
+  await expect(maximum).toHaveValue("60");
+  await expect(page.getByRole("alert")).toBeHidden();
+  await calculate.click();
+  await expect(page.locator("#audit-body tr")).toHaveCount(60);
+
+  await population.fill("50");
+  await expect(maximum).toHaveValue("60");
+  await expect(maximum).toHaveAccessibleDescription(/current limit is 50 draws/i);
 });
 
 test("runs the binomial preset and exports a lower-tail cutoff", async ({ page }) => {
