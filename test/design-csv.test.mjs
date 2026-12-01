@@ -105,6 +105,18 @@ test("the custom CLI replays the saved binomial response example", () => {
   assert.equal(selected[header.indexOf("first_meeting")], "true");
 });
 
+test("the custom CLI replays a file with a UTF-8 byte-order mark", (t) => {
+  const temp = mkdtempSync(join(tmpdir(), "countpower-custom-design-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const settingsFile = join(temp, "bom-design.json");
+  writeFileSync(settingsFile, "\uFEFF" + read("../examples/custom-design.json"), "utf8");
+
+  const { status, stdout, stderr } = runCustomDesign(settingsFile);
+  assert.equal(status, 0, stderr);
+  assert.equal(stderr, "");
+  assert.equal(stdout, runCustomDesign("examples/custom-design.json").stdout);
+});
+
 test("the custom CLI requires exactly one settings file", () => {
   for (const args of [[], ["first.json", "second.json"]]) {
     const { status, stdout, stderr } = runCustomDesign(...args);
@@ -112,6 +124,18 @@ test("the custom CLI requires exactly one settings file", () => {
     assert.equal(stdout, "");
     assert.match(stderr, /Usage: node examples\/custom-design\.js <settings\.json>/);
   }
+});
+
+test("the custom CLI does not include filenames or source excerpts in JSON syntax errors", (t) => {
+  const temp = mkdtempSync(join(tmpdir(), "countpower-custom-design-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const settingsFile = join(temp, "malformed-input.json");
+  writeFileSync(settingsFile, "synthetic design excerpt", "utf8");
+
+  const { status, stdout, stderr } = runCustomDesign(settingsFile);
+  assert.equal(status, 1);
+  assert.equal(stdout, "");
+  assert.equal(stderr, "Invalid JSON in the settings file.\n");
 });
 
 test("the custom CLI reports file, JSON and validation errors on stderr", (t) => {

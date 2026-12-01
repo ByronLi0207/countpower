@@ -38,6 +38,18 @@ test("the parser accepts version one and legacy files and rejects unsupported ve
   }
 });
 
+test("a single leading UTF-8 byte-order mark is accepted before validating JSON", () => {
+  const json = stringifyDesignSettings(binomial);
+  const withBom = "\uFEFF" + json;
+  assert.deepEqual(parseDesignSettings(withBom), binomial);
+
+  assert.throws(() => parseDesignSettings("\uFEFF" + withBom), SyntaxError);
+  assert.throws(() => parseDesignSettings(" " + withBom), SyntaxError);
+  assert.throws(() => parseDesignSettings(withBom.replace('"0.05"', "0.050000000000000001")), {
+    name: "RangeError", field: "alpha",
+  });
+});
+
 test("the parser rejects duplicate top-level keys, including escaped aliases", () => {
   const settings = JSON.stringify(binomial);
 

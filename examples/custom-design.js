@@ -14,8 +14,10 @@ if (args.length !== 1) {
     const design = analyzeDesign(settings, { includeAlphaComparison: true });
     process.stdout.write(serializeDesignCsv(settings, design));
   } catch (error) {
-    const message = error instanceof SyntaxError ? `Invalid JSON in ${settingsFile}` : "Could not export design";
-    console.error(`${message}: ${error.message}`);
+    const message = error instanceof SyntaxError
+      ? "Invalid JSON in the settings file."
+      : `Could not export design: ${error.message}`;
+    console.error(message);
     process.exitCode = 1;
   }
 }

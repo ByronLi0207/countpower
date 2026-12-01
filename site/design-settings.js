@@ -86,9 +86,10 @@ function exactNumericText(token, maxDecimalPlaces, maxIntegerDigits) {
 }
 
 export function parseDesignSettings(text) {
-  const settings = JSON.parse(text);
+  const source = typeof text === "string" ? text.replace(/^\uFEFF/, "") : text;
+  const settings = JSON.parse(source);
   requireSettingsObject(settings);
-  const fields = readTopLevelTokens(text);
+  const fields = readTopLevelTokens(source);
   if (fields.has("schemaVersion")) {
     const version = fields.get("schemaVersion");
     if (version === undefined || exactNumericText(version, 0, INTEGER_DIGITS) !== String(SCHEMA_VERSION)) {
