@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
+- Reject duplicate JSON keys and validate numeric settings before binary rounding.
+- Add saved design schema version 1 and keep unversioned settings readable.
+- Match the worked CSV byte for byte and align the engine and citation with source tag `v0.2.0`.
+- Show browser startup errors and limit local JSON imports to 16 KiB.
+- Put the quick start before the README preview and explain the wording used when reopening an inspection.
 - Save and open browser designs as CLI-compatible JSON, preserving decimal inputs and keeping export actions tied to matching results.
 - Validate saved design keys, add a runnable binomial JSON example, and canonicalize integer CSV settings.
 - Share the finite-lot preset between the calculator and CLI, document Linux browser setup, and keep generated design files in the ignored output directory.

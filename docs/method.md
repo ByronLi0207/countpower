@@ -100,7 +100,7 @@ For the 47-item inspection row, the following probabilities are shown to six dec
 | `meets_target`, `first_meeting` | Exact target decision and marker for the first qualifying row. | `true`, `true` |
 | `selected_design` | Marks the row shown in the result card. For an unmet target this is the earliest row with the highest exact power. | `true` |
 | `attained_alpha_rounded_endpoint`, `power_rounded_endpoint` | True if conversion to a JavaScript number rounded a probability strictly between zero and one to either endpoint. On-screen percent formatting is separate. | `false`, `false` |
-| `engine_version`, `csv_schema_version` | Version of the calculation engine and version of the CSV field layout. Earlier exports without the version columns predate schema 1. | `0.1.0`, `1` |
+| `engine_version`, `csv_schema_version` | Engine version and CSV field-layout version. Engine `0.2.0` identifies source tag `v0.2.0`. Earlier exports without the version columns predate schema 1. | `0.2.0`, `1` |
 | `attained_alpha_comparison` | Exact comparison to the nominal alpha, recorded as `below` or `equal` before conversion to a numeric CSV value. | `below` |
 
 ## Replaying a saved design
@@ -108,6 +108,9 @@ For the 47-item inspection row, the following probabilities are shown to six dec
 Use **Save design JSON** for a calculated design, then **Open design JSON** in
 the browser or pass the same settings file to the CLI. Both routes use the same
 settings validator and calculation engine. The CLI writes the versioned CSV.
+The browser accepts files up to 16 KiB.
+Opening a saved inspection restores its numeric design and uses generic
+success-count labels.
 
 ```sh
 mkdir -p output
@@ -115,15 +118,22 @@ node examples/custom-design.js examples/custom-design.json > output/custom-desig
 node examples/custom-design.js examples/custom-binomial.json > output/binomial-design.csv
 ```
 
-The file is a single JSON object. All applicable keys below are required.
-Unknown keys are rejected. Integer fields accept JSON integers or strings of
-digits. CSV integer fields use canonical numeric spelling, so a lot size of
-`"060"` exports as `60`. Probability fields accept numbers or decimal strings
-with up to 12 places. Strings such as `"0.050"` preserve the entered decimal
-spelling when a design is saved.
+The file is a single JSON object. Unknown and duplicate keys are rejected.
+Each applicable field below is required except `schemaVersion`, which can be
+absent in older files. Integer fields accept integer-valued JSON numbers or
+strings of digits. Fractional values are rejected before rounding. CSV
+integer fields use canonical numeric spelling, so a lot size of `"060"`
+exports as `60`.
+
+Use decimal strings such as `"0.050"` to preserve the entered spelling.
+Probability strings allow up to 12 decimal places. A JSON number is read from
+its original token and must have an exact decimal representation within 12
+places, including when written in exponent notation. For example, `5e-2` is
+accepted, while `0.050000000000000001` exceeds the precision limit.
 
 | JSON key | Type and allowed values |
 | --- | --- |
+| `schemaVersion` | Optional integer `1`. Newly saved files include it. |
 | `model` | String. Use `binomial` for independent trials or `hypergeometric` for a finite lot. |
 | `direction` | String. Use `greater` when the planning alternative is above the null boundary or `less` when it is below. |
 | `populationSize` | Finite-lot integer from 1 through 1,000,000. Omit for `binomial`. |

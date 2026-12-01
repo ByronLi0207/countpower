@@ -29,7 +29,7 @@ On a fresh supported Linux machine, install browser system libraries with
 `npm exec -- playwright install --with-deps --only-shell chromium firefox webkit`.
 
 Chromium covers the desktop and phone workflows. Firefox and WebKit cover
-calculation in the worker, audit focus, and CSV download at a Pages-style
+calculation in the worker, audit focus, and JSON and CSV replay at a Pages-style
 project subpath. For a quick local
 Chromium-only run, pass `--project=chromium --project=phone` after `--`.
 
@@ -53,6 +53,10 @@ the distribution fixtures. The committed fixture was verified with base R 4.5.2.
 Consult the fixture diff before committing.
 For UI changes, load both presets, try invalid inputs, and verify that the CSV
 and displayed results agree.
+
+Regenerate the worked CSV with
+`node examples/finite-lot.js --csv > docs/inspection-example.csv` when its
+contents change. Git preserves its original line endings for byte comparisons.
 
 Keep generated audits and private saved designs in the ignored `output/`
 directory.

@@ -4,8 +4,6 @@ CountPower is a browser calculator for exact one-sided power and minimum sample 
 
 [Run the calculator locally](#run-the-calculator-locally) · [Run the tests](#verify-a-local-copy) · [View the worked CSV](docs/inspection-example.csv)
 
-![The CountPower results, power curve, and selected audit row for the finite-lot example. At 47 draws, reject at 8 or more, with 4.19% attained alpha and 81.2% power.](docs/countpower.png)
-
 When planning a binary-outcome study or a finite-lot inspection, a single sample-size estimate can hide a change in the rejection threshold. CountPower shows the cutoff, attained significance level, and power at every candidate sample size. The plot marks the selected design, and the full search is available as a CSV. The calculator uses no third-party runtime packages or external data.
 
 ## Run the calculator locally
@@ -18,7 +16,9 @@ npm run serve
 
 Open `http://127.0.0.1:4173/` to load the default design. If port 4173 is busy, run `npm run serve -- 0` and open the URL printed by the server. The local server and command-line examples work from an extracted ZIP. The [release checks](CONTRIBUTING.md) require Git and a checkout with history.
 
-For static hosting, serve the `site/` directory over HTTP or HTTPS and open it in a browser with BigInt, module workers, and ResizeObserver. Node.js runs the local server, CLI, and tests.
+For static hosting, serve the `site/` directory over HTTP or HTTPS. Use a browser with module workers, BigInt, `ResizeObserver`, `Array.prototype.at`, `Object.hasOwn`, `String.prototype.matchAll`, and local file reading. The calculator shows a startup message if initialization fails. The Playwright suite checks Chromium 159.0.8154.6, Firefox 159.0, and WebKit 27.2. Node.js runs the local server, CLI, and tests.
+
+![The CountPower results, power curve, and selected audit row for the finite-lot example. At 47 draws, reject at 8 or more, with 4.19% attained alpha and 81.2% power.](docs/countpower.png)
 
 ## Verify a local copy
 
@@ -59,14 +59,15 @@ Fix the sample size before observing any outcomes. If the planned size changes b
 
 In the browser, select a model and direction, enter the null boundary and point alternative, then choose **Calculate design**. Use **View in audit** to focus the selected row, whether it is the first to meet the target or the highest-power row when the target is out of reach. **Download CSV** exports the full search with the selected design, inclusive rejection rules, probabilities, and target decisions.
 
-To regenerate the worked audit from the command line, run `node examples/finite-lot.js --csv`. The browser and CLI use the same serializer. Each row records the engine and CSV schema versions.
+To regenerate the worked audit byte for byte, run `node examples/finite-lot.js --csv`. The browser and CLI use the same serializer. Each row records `engine_version` and `csv_schema_version`. For example, engine version `0.2.0` corresponds to source tag `v0.2.0`.
 
 ### Replay a custom design
 
 Use **Save design JSON** to keep the settings behind a calculated audit. Use
-**Open design JSON** to recalculate them in the browser. File contents stay in
-your browser. The save and CSV buttons require results that match the current
-settings.
+**Open design JSON** to recalculate them in the browser. The browser reads
+files up to 16 KiB locally. The save and CSV buttons require results that
+match the current settings. A saved inspection reopens with the same numeric
+design and generic success-count labels.
 
 From the project root, run either saved example and write the audit to the
 ignored `output/` directory:
@@ -116,7 +117,7 @@ The linked capability descriptions were checked on December 1, 2026.
 
 ## Cite
 
-`{{AUTHOR}}. (2026). CountPower (version 0.1.0) [Computer software].`
+`{{AUTHOR}}. (2026). CountPower (version 0.2.0) [Computer software].`
 
 Citation metadata is provided in [CITATION.cff](CITATION.cff). Code and examples are available under the [MIT License](LICENSE).
 
