@@ -25,6 +25,13 @@ for lots of at most 500 items.
 
 At each n, the achieved alpha is the rejection-region probability at the
 null boundary. Power is the same probability at the entered point alternative.
+Fix n before observing any outcomes. Each cutoff controls alpha for a single
+test at its fixed n. Repeatedly checking the audit cutoffs creates additional
+chances to reject. For example, at a binomial null of 0.5 and nominal alpha
+0.05, the audit gives cutoffs of 5 at n = 5 and 7 at n = 8. Under the null,
+checking both and rejecting on either gives 13 of the 256 equally likely
+eight-trial sequences, about 5.08%.
+
 The program evaluates every n from 1 through the search cap and reports the
 first n with power at least the target. If no candidate meets the target, the
 calculator reports the maximum exact power across the same range and keeps
@@ -45,6 +52,8 @@ rounded to the even significand. These values are used in the plot and CSV.
 Endpoint flags identify positive values that round to zero and values below
 one that round to one. The browser can show an inequality for a nonendpoint
 value that is too close to a threshold or an endpoint for a short percentage.
+Near the target line, the plotted point can coincide visually with the line.
+Use the exact target decision shown at the marker, in the audit, or in the CSV.
 
 The test fixtures compare the inclusive cutoffs and both probabilities
 against base R's [pbinom][binomial] and [phyper][hypergeometric]. Separate
@@ -72,6 +81,18 @@ probabilities are shown to six decimals.
 | `meets_target`, `first_meeting` | Exact target decision and marker for the first qualifying row. | `true`, `true` |
 | `selected_design` | Marks the row shown in the result card. For an unmet target this is the earliest row with the highest exact power. | `true` |
 | `attained_alpha_rounded_endpoint`, `power_rounded_endpoint` | True if conversion to a JavaScript number rounded a probability strictly between zero and one to either endpoint. On-screen percent formatting is separate. | `false`, `false` |
+
+## Binomial response example
+
+Count a response within seven days as a success, with one independent trial per
+invitee. Test whether the response probability exceeds 0.20, and use 0.40 as an
+illustrative planning alternative. With alpha 0.05, target power 0.80, and
+maximum sample size 120, the first qualifying size is n = 35. Reject if 12 or
+more invitees respond. At a true response probability of 0.20, the chance of
+rejecting is about 0.034357. At 0.40, it is about 0.804825.
+
+In base R, `pbinom(11, 35, 0.20, lower.tail = FALSE)` and
+`pbinom(11, 35, 0.40, lower.tail = FALSE)` compute the two tails for this cutoff.
 
 [binomial]: https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Binomial.html
 [hypergeometric]: https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Hypergeometric.html

@@ -16,8 +16,25 @@ Git and a clone with full history. For a shallow checkout, run
 `git fetch --unshallow --tags` and retry. The unit suite also uses Git for
 its temporary release-scan test fixtures.
 
-For the browser smoke tests, install Chromium once with
-`npx playwright install --only-shell chromium`, then run `npm run test:browser`.
+Install the browser binaries once, then run the suite:
+
+```sh
+npm exec -- playwright install --only-shell chromium firefox webkit
+npm run test:browser
+```
+
+Chromium covers the desktop and phone workflows. Firefox and WebKit cover
+calculation in the worker, audit focus, and CSV download. For a quick local
+Chromium-only run, pass `--project=chromium --project=phone` after `--`.
+
+If Playwright Firefox reports `Could not find profile folder` on macOS,
+run it with a separate app-data directory. [Playwright issue](https://github.com/microsoft/playwright/issues/42768)
+
+```sh
+mkdir -p .playwright-cli/firefox-home
+CFFIXED_USER_HOME="$PWD/.playwright-cli/firefox-home" npm run test:browser
+```
+
 The calculator and command-line example use only the shared source code.
 
 The browser UI and the Node example import the same engine from

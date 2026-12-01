@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Label the rounded power plot and show the selected design's exact target verdict.
+- Keep radio and audit selections visible in forced colors, wrap precision-heavy captions at phone widths, and explain the fixed-sample rule beside results.
+- Avoid restarting identical pending calculations and retain valid results when an unchanged retry fails.
+- Add Firefox and WebKit worker, audit, and CSV smoke tests, and run release test fixtures in writable temporary directories.
+- Add a worked binomial response example and record the sources checked for the related-tool comparison.
 - Round reported probabilities to the nearest binary64 value and keep interior probabilities distinct from zero and one on screen.
 - Mark the selected design on the power chart when the target is unmet, and show the selected inspection row in the preview alongside a worked CSV.
 - Clarify valid inputs and inspection limits, reject shallow release scans, and check for common machine-specific paths outside home directories.
