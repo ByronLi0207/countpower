@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -128,4 +131,81 @@ test("an unreadable CSV names the path and how to correct it", () => {
   assert.equal(directoryResult.stdout, "");
   assert.ok(directoryResult.stderr.includes(JSON.stringify(directory)));
   assert.match(directoryResult.stderr, /Pass the path to a CSV file/);
+});
+
+const csvHeader = "status,part,lot_id,input_line,lot_size,sample_size,acceptance_number,"
+  + "aql_defective_count,producer_risk,ltpd_defective_count,consumer_risk";
+
+test("acceptance --csv keeps one row per lot from a spreadsheet export", () => {
+  const input = [
+    "\uFEFF",
+    " Part , LoT_ID , Lot Size , AQL , ltPD , Supplier Note ",
+    '"Valve, size ""3""",RCV-014,"1,200",.01,.05,First delivery',
+    "  ",
+    'Flange,RCV-015,"1,200",.01,.011,"Check labels',
+    'at receiving"',
+    ",,31,.01,.05,Repeat order",
+    "",
+  ].join("\r\n");
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath, [cli, "acceptance", "--input", "-", "--max", "150", "--csv"],
+    { encoding: "utf8", input },
+  );
+  assert.equal(status, 1, stderr);
+  assert.equal(stderr, "");
+  const lines = stdout.split("\r\n");
+  assert.equal(lines.length, 5);
+  assert.equal(lines[0], csvHeader);
+  assert.match(lines[1], /^met,"Valve, size ""3""",RCV-014,3,1200,128,3,12,[\d.]+,60,[\d.]+$/);
+  assert.equal(lines[2], "infeasible,Flange,RCV-015,5,1200,,,12,,14,");
+  assert.match(lines[3], /^met,,,7,31,21,0,0,0,2,[\d.]+$/);
+  assert.equal(lines[4], "");
+});
+
+test("acceptance --csv can export a binomial plan from flags", () => {
+  const args = ["--aql", "0", "--ltpd", "0.5", "--beta", "0.125", "--csv"];
+  const plan = run(...args);
+  assert.equal(plan.status, 0, plan.stderr);
+  assert.equal(plan.stdout, `${csvHeader}\r\nmet,,,1,,3,0,,0,,0.125\r\n`);
+  assert.equal(plan.stderr, "");
+
+  const detailed = run(...args, "--details");
+  assert.equal(detailed.status, 0, detailed.stderr);
+  assert.equal(detailed.stdout, plan.stdout);
+  assert.match(detailed.stderr, /point,defective_fraction,acceptance_probability/);
+});
+
+test("acceptance --csv locates missing and bad cells in the input file", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "countpower-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "receiving.csv");
+  const input = 'Part,Notes,lot_size,aql,ltpd\r\nBolt,First receipt,31,.01,.05\r\n\r\n'
+    + 'Valve,"Inspect at dock 3\r\nHold for inspection",';
+  for (const [row, message] of [
+    ["31,,.05", /CSV line 5, column 4 \(aql\):.*enter.*decimal/i],
+    ['"12,00",.01,.05', /CSV line 5, column 3 \(lot_size\):.*integer/i],
+  ]) {
+    writeFileSync(path, input + row + "\r\n");
+    const { status, stdout, stderr } = run("--input", path, "--csv");
+    assert.equal(status, 2);
+    assert.equal(stdout, "");
+    assert.ok(stderr.includes(path), stderr);
+    assert.match(stderr, message);
+  }
+});
+
+test("acceptance --csv risks agree with hand-counted finite-lot samples", () => {
+  const { status, stdout, stderr } = run(
+    "--size", "8", "--aql", "0.30", "--ltpd", "0.60", "--alpha", "0.15", "--beta", "0.30", "--csv",
+  );
+  assert.equal(status, 0, stderr);
+  const [, row] = stdout.split("\r\n");
+  const fields = row.split(",");
+  assert.deepEqual(fields.slice(0, 8), ["met", "", "", "1", "8", "3", "1", "2"]);
+  assert.equal(fields[9], "5");
+
+  // Of the 56 triples, six contain both AQL defectives. At LTPD, one
+  // triple has no defects and 5 * 3 have exactly one, so 16 are accepted.
+  assert.ok(Math.abs(Number(fields[8]) - 6 / 56) < 1e-14, row);
+  assert.ok(Math.abs(Number(fields[10]) - 16 / 56) < 1e-14, row);
 });

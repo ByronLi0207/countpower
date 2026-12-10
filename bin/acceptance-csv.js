@@ -1,12 +1,12 @@
 const requiredHeaders = ["aql", "ltpd"];
 const planFields = { aql: "aql", ltpd: "ltpd", alpha: "alpha", beta: "beta", lot_size: "populationSize" };
 
-function csvError(line, column, message, header) {
-  const label = Object.hasOwn(planFields, header) ? ` (${header})` : "";
-  return new Error(`CSV line ${line}, column ${column}${label}: ${message}`);
-}
+const csvHeaders = [
+  "status", "part", "lot_id", "input_line", "lot_size", "sample_size", "acceptance_number",
+  "aql_defective_count", "producer_risk", "ltpd_defective_count", "consumer_risk",
+];
 
-function readRecord(text, cursor, headers = []) {
+function readRecord(text, cursor, csvError, headers = []) {
   const blank = /[^\S\r\n]*(?:\r\n|[\r\n]|$)/y;
   blank.lastIndex = cursor.position;
   while (cursor.position < text.length && blank.test(text)) {
@@ -27,7 +27,7 @@ function readRecord(text, cursor, headers = []) {
         "Invalid quoting. Quote the whole field and double any quotes inside it.", headers[fields.length]);
     }
     const [, quoted, unquoted] = match;
-    fields.push({ value: (quoted?.replaceAll('""', '"') ?? unquoted).trim(), line: cursor.line });
+    fields.push({ value: quoted?.replaceAll('""', '"') ?? unquoted, line: cursor.line });
     cursor.line += quoted?.match(/\r\n|[\r\n]/g)?.length ?? 0;
     cursor.position = field.lastIndex;
     if (text[cursor.position] === ",") {
@@ -43,13 +43,17 @@ function readRecord(text, cursor, headers = []) {
   }
 }
 
-export function parseAcceptanceCsv(text) {
+export function parseAcceptanceCsv(text, source = "CSV") {
+  function csvError(line, column, message, header) {
+    const label = Object.hasOwn(planFields, header) ? ` (${header})` : "";
+    return new Error(`${source} line ${line}, column ${column}${label}: ${message}`);
+  }
   text = text.replace(/^\uFEFF/, "");
   const cursor = { position: 0, line: 1 };
-  const headerRecord = readRecord(text, cursor);
+  const headerRecord = readRecord(text, cursor, csvError);
   if (!headerRecord) throw csvError(1, 1, "Expected a header row. Add aql and ltpd column names.");
 
-  const headers = headerRecord.fields.map(({ value }) => value.toLowerCase().replace(/^lot[ \t]+size$/, "lot_size"));
+  const headers = headerRecord.fields.map(({ value }) => value.trim().toLowerCase().replace(/^lot[ \t]+size$/, "lot_size"));
   const headerColumns = new Map();
   for (const [index, header] of headers.entries()) {
     const { line } = headerRecord.fields[index];
@@ -64,12 +68,16 @@ export function parseAcceptanceCsv(text) {
   for (const [header, name] of Object.entries(planFields)) {
     if (headerColumns.has(header)) columns[name] = headerColumns.get(header);
     else if (requiredHeaders.includes(header)) {
-      throw new Error(`CSV line ${headerRecord.line}: Add the missing required column "${header}".`);
+      const message = `Add the missing required column "${header}".`;
+      if (source !== "CSV") throw csvError(headerRecord.endLine, headers.length + 1, message, header);
+      throw new Error(`${source} line ${headerRecord.line}: ${message}`);
     }
   }
 
+  const partColumn = headerColumns.get("part");
+  const lotIdColumn = headerColumns.get("lot_id");
   const records = [];
-  for (let row = readRecord(text, cursor, headers); row; row = readRecord(text, cursor, headers)) {
+  for (let row = readRecord(text, cursor, csvError, headers); row; row = readRecord(text, cursor, csvError, headers)) {
     const { line, endLine, fields } = row;
     if (fields.length < headers.length) {
       throw csvError(endLine, fields.length + 1,
@@ -83,7 +91,8 @@ export function parseAcceptanceCsv(text) {
     let fieldLines;
     for (const [name, column] of Object.entries(columns)) {
       const cell = fields[column - 1];
-      if (cell.value !== "") settings[name] = cell.value;
+      const value = cell.value.trim();
+      if (value !== "") settings[name] = value;
       else if (requiredHeaders.includes(name)) {
         throw csvError(cell.line, column, "Enter a decimal fraction from 0 to 1.", name);
       }
@@ -93,6 +102,8 @@ export function parseAcceptanceCsv(text) {
       }
     }
     const record = { line, columns, settings };
+    if (partColumn !== undefined) record.part = fields[partColumn - 1].value;
+    if (lotIdColumn !== undefined) record.lotId = fields[lotIdColumn - 1].value;
     if (fieldLines) record.fieldLines = fieldLines;
     records.push(record);
   }
@@ -100,4 +111,23 @@ export function parseAcceptanceCsv(text) {
     throw csvError(headerRecord.endLine + 1, 1, "Expected at least one plan row. Add a row with AQL and LTPD values.");
   }
   return records;
+}
+
+function escapeCell(value) {
+  const text = String(value ?? "");
+  return /[,"\r\n]|^\s|\s$/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+export function serializeAcceptanceCsv(reports) {
+  const rows = [csvHeaders.join(",")];
+  for (const { record, result } of reports) {
+    const { populationSize, aqlDefectiveCount, ltpdDefectiveCount, plan } = result;
+    const cells = [
+      plan === null ? "infeasible" : "met", record.part, record.lotId, record.line ?? 1,
+      populationSize, plan?.sampleSize, plan?.acceptanceNumber,
+      aqlDefectiveCount, plan?.producerRisk, ltpdDefectiveCount, plan?.consumerRisk,
+    ];
+    rows.push(cells.map(escapeCell).join(","));
+  }
+  return rows.join("\r\n") + "\r\n";
 }

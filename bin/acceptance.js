@@ -3,11 +3,11 @@ import { parseArgs } from "node:util";
 import {
   DEFAULT_ACCEPTANCE_ALPHA, DEFAULT_ACCEPTANCE_BETA, MAX_ACCEPTANCE_SAMPLE_SIZE, planAcceptanceSampling,
 } from "../site/power.js";
-import { parseAcceptanceCsv } from "./acceptance-csv.js";
+import { parseAcceptanceCsv, serializeAcceptanceCsv } from "./acceptance-csv.js";
 
 const usage = `Usage:
-  countpower acceptance --input <file.csv> [--max <n>] [--details]
-  countpower acceptance --aql <p> --ltpd <p> [--alpha <p>] [--beta <p>] [--size <N>] [--max <n>] [--details]
+  countpower acceptance --input <file.csv> [--max <n>] [--csv] [--details]
+  countpower acceptance --aql <p> --ltpd <p> [--alpha <p>] [--beta <p>] [--size <N>] [--max <n>] [--csv] [--details]
 
 CSV headers: required aql and ltpd, optional alpha, beta, and lot_size.
 Omitted risks or blank CSV risk cells use alpha ${DEFAULT_ACCEPTANCE_ALPHA} and beta ${DEFAULT_ACCEPTANCE_BETA}.
@@ -17,7 +17,10 @@ Use decimal fractions for quality levels and risks. Finite lots use floor(N * AQ
 and ceil(N * LTPD) as the numbers of defective items at the two risk limits.
 The maximum sample size defaults to ${MAX_ACCEPTANCE_SAMPLE_SIZE}. Use --max to set a lower limit.
 For a finite lot, the search also stops at the lot size.
-Use --details to show the inputs and acceptance probabilities.
+Use --csv for one result row per plan specification, with optional part and
+lot_id values from the input CSV and the input line number.
+Use --details to show the inputs and acceptance probabilities (on standard
+error when combined with --csv).
 Exit status 1 means at least one plan was infeasible within the search limit.
 Exit status 2 means an input error.
 `;
@@ -26,7 +29,7 @@ const requiredFields = ["aql", "ltpd"];
 const flags = { populationSize: "size", maxSampleSize: "max" };
 const maxCachedPlans = 1024;
 
-function readRecords(values) {
+function readRecords(values, csvSource) {
   if (values.input === undefined) {
     for (const field of requiredFields) {
       if (values[field] === undefined) throw new Error(`--${field} is required.`);
@@ -45,10 +48,10 @@ function readRecords(values) {
     const action = error.code === "EISDIR" ? "Pass the path to a CSV file." : "Check that the file exists and is readable.";
     throw new Error(`Could not read CSV file ${JSON.stringify(values.input)}. ${action}`);
   }
-  return parseAcceptanceCsv(contents);
+  return parseAcceptanceCsv(contents, csvSource);
 }
 
-function solve(record, maxSampleSize) {
+function solve(record, maxSampleSize, csvSource) {
   try {
     return planAcceptanceSampling({ ...record.settings, maxSampleSize });
   } catch (error) {
@@ -57,7 +60,7 @@ function solve(record, maxSampleSize) {
     if (column !== undefined) {
       const header = field === "populationSize" ? "lot_size" : field;
       const line = record.fieldLines?.[field] ?? record.line;
-      throw new Error(`CSV line ${line}, column ${column} (${header}): ${error.message}`);
+      throw new Error(`${csvSource} line ${line}, column ${column} (${header}): ${error.message}`);
     }
     if (field) throw new Error(`--${flags[field] ?? field}: ${error.message}`);
     throw error;
@@ -124,30 +127,38 @@ export function runAcceptance(args) {
       aql: { type: "string" }, ltpd: { type: "string" },
       alpha: { type: "string" }, beta: { type: "string" },
       size: { type: "string" }, max: { type: "string" },
-      input: { type: "string" }, details: { type: "boolean" }, help: { type: "boolean" },
+      input: { type: "string" }, csv: { type: "boolean" }, details: { type: "boolean" }, help: { type: "boolean" },
     } });
     if (values.help) {
       process.stdout.write(usage);
       return 0;
     }
+    let csvSource = "CSV";
+    if (values.csv && values.input !== undefined) {
+      const source = values.input === "-" ? "standard input" : JSON.stringify(values.input);
+      csvSource = `${source}, CSV`;
+    }
     const cachedPlans = new Map();
-    let infeasible = false;
-    const reports = readRecords(values).map((record) => {
+    const reports = readRecords(values, csvSource).map((record) => {
       const { aql, ltpd, populationSize, alpha = DEFAULT_ACCEPTANCE_ALPHA, beta = DEFAULT_ACCEPTANCE_BETA } = record.settings;
       const resolved = { ...record, settings: { aql, ltpd, populationSize, alpha, beta } };
       // Rows can share a policy while retaining separate line numbers in the report.
       const key = JSON.stringify([aql, ltpd, populationSize, alpha, beta]);
       let result = cachedPlans.get(key);
       if (result === undefined) {
-        result = solve(resolved, values.max);
+        result = solve(resolved, values.max, csvSource);
         if (cachedPlans.size === maxCachedPlans) cachedPlans.delete(cachedPlans.keys().next().value);
         cachedPlans.set(key, result);
       }
-      infeasible ||= result.plan === null;
-      return summary(resolved, result, values.details);
+      return { record: resolved, result };
     });
-    console.log(reports.join("\n\n"));
-    return infeasible ? 1 : 0;
+    if (values.csv) process.stdout.write(serializeAcceptanceCsv(reports));
+    if (!values.csv || values.details) {
+      const text = reports.map(({ record, result }) => summary(record, result, values.details)).join("\n\n");
+      if (values.csv) console.error(text);
+      else console.log(text);
+    }
+    return reports.some(({ result }) => result.plan === null) ? 1 : 0;
   } catch (error) {
     console.error(`countpower: ${error.message}`);
     return 2;

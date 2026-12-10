@@ -340,6 +340,11 @@ export function planAcceptanceSampling({
     atLtpd = Number((size * intolerable.numerator + intolerable.denominator - 1n) / intolerable.denominator);
     midpoint = Math.floor((atAql + atLtpd) / 2);
   }
+  const result = { populationSize: population, maxSampleSize: maxN };
+  if (finiteLot) {
+    result.aqlDefectiveCount = atAql;
+    result.ltpdDefectiveCount = atLtpd;
+  }
 
   const good = finiteLot ? lotAcceptanceCdf(population, atAql) : binomialAcceptanceCdf(atAql);
   const bad = finiteLot ? lotAcceptanceCdf(population, atLtpd) : binomialAcceptanceCdf(atLtpd);
@@ -378,8 +383,7 @@ export function planAcceptanceSampling({
         : { point, defectiveFraction: asNumber(value.numerator, value.denominator), acceptanceProbability };
     });
     return {
-      populationSize: population,
-      maxSampleSize: maxN,
+      ...result,
       plan: {
         sampleSize: n,
         acceptanceNumber: c,
@@ -389,5 +393,5 @@ export function planAcceptanceSampling({
       },
     };
   }
-  return { populationSize: population, maxSampleSize: maxN, plan: null };
+  return { ...result, plan: null };
 }

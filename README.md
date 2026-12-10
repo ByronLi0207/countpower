@@ -78,9 +78,28 @@ Risk of accepting at LTPD (60/1200 defective, 5%): 9.9499582%.
 Use --details for inputs and acceptance probabilities.
 ```
 
-A CSV has one plan specification per row. The required headers are `aql` and `ltpd`. The optional headers are `lot_size`, `alpha` and `beta`. Headers ignore case and surrounding spaces. `lot size` also works. Quote counts such as `"1,200"` and leave the lot size blank for the binomial model. A blank risk uses its default. Extra columns are ignored. Use `--input -` to read from standard input.
+A CSV has one plan specification per row. The required headers are `aql` and `ltpd`. The optional headers are `lot_size`, `alpha` and `beta`. Headers ignore case and surrounding spaces. `lot size` also works. Quote counts such as `"1,200"` and leave the lot size blank for the binomial model. A blank risk uses its default. Extra columns do not affect the plan. Use `--input -` to read from standard input.
 
 The search checks up to 5,000 items or the lot size if smaller. Use `--max` for a lower limit. Exit status 1 means at least one plan fell short within the search limit. Exit status 2 means an input error.
+
+#### Export acceptance plans to a receiving sheet
+
+Run from the cloned repository root. [The example](examples/receiving-lots.csv) uses two synthetic shipments.
+
+```sh
+npx github:ByronLi0207/countpower acceptance --input examples/receiving-lots.csv --max 150 --csv
+```
+
+```csv
+status,part,lot_id,input_line,lot_size,sample_size,acceptance_number,aql_defective_count,producer_risk,ltpd_defective_count,consumer_risk
+met,M8 flange bolt,FB-261210-07,2,1200,128,3,12,0.030981159010953867,60,0.09949958188048064
+infeasible,EPDM seal,ES-261210-14,3,800,,,4,,16,
+```
+
+The export keeps optional `part` and `lot_id` values. Use `input_line` to match rows without IDs. A plan entered with flags uses line 1.
+Risks are decimal fractions. The lot size and defect counts are blank for the binomial model.
+The sample size, acceptance number and risks are blank when no plan meets both limits within the search. This example exits with status 1.
+Add `--details` to print the inputs and acceptance probabilities to standard error while keeping standard output as CSV.
 
 ## Run the calculator locally
 
