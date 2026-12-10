@@ -235,7 +235,8 @@ Optional headers are `lot_size`, `alpha`, `beta`, `part` and `lot_id`.
 Headers ignore case and surrounding spaces. `Lot Size` and `Lot ID` also work.
 Use `Producer Risk` or `producer_risk` for `alpha` and `Consumer Risk` or
 `consumer_risk` for `beta`. Use one header for each field.
-Quote counts such as `"1,200"` and leave lot size blank for the binomial model.
+In quoted numbers such as `"1,200"`, commas separate thousands and a period marks decimals.
+Leave lot size blank for the binomial model.
 A blank risk uses its default. The planner ignores extra columns.
 
 <a name="read-lots-from-standard-input"></a>

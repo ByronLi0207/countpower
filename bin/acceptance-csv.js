@@ -4,6 +4,7 @@ const headerAliases = new Map([
   ["lot_id", "lot_id"], ["lot_size", "lot_size"],
   ["producer_risk", "alpha"], ["consumer_risk", "beta"],
 ]);
+const groupedNumber = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
 
 const csvHeaders = [
   "status", "part", "lot_id", "input_line", "lot_size", "sample_size", "acceptance_number",
@@ -98,7 +99,14 @@ export function parseAcceptanceCsv(text, source = "CSV") {
     let fieldLines;
     for (const [name, column] of Object.entries(columns)) {
       const cell = fields[column - 1];
-      const value = cell.value.trim();
+      let value = cell.value.trim();
+      if (value.includes(",")) {
+        if (!groupedNumber.test(value)) {
+          throw csvError(cell.line, column, "Invalid thousands grouping. Use no grouping commas or group digits as in 1,250. Use a decimal point for fractions.", headers[column - 1]);
+        }
+        value = value.replaceAll(",", "").replace(/^\+/, "");
+        if (name === "populationSize") value = value.replace(/\.0+$/, "");
+      }
       if (value !== "") settings[name] = value;
       else if (requiredHeaders.includes(name)) {
         throw csvError(cell.line, column, "Enter a decimal fraction from 0 to 1.", name);

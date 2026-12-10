@@ -223,6 +223,38 @@ test("acceptance --csv keeps one row per lot from a spreadsheet export", () => {
   assert.equal(lines[4], "");
 });
 
+test("acceptance CSV reads standard thousands grouping without warnings", () => {
+  const lotSizes = ["1,250", "12,480", "+1,250", "1,250.0"];
+  const input = `lot_size,aql,ltpd\n${lotSizes.map((size) => `"${size}",.01,.05`).join("\n")}\n`;
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath, [cli, "acceptance", "--input", "-", "--csv"], { encoding: "utf8", input },
+  );
+  assert.equal(status, 0, stderr);
+  assert.equal(stderr, "");
+  const rows = stdout.trimEnd().split("\r\n").slice(1);
+  assert.deepEqual(rows.map((row) => row.split(",")[4]), ["1250", "12480", "1250", "1250"]);
+});
+
+test("acceptance CSV explains malformed thousands grouping and still requires a whole lot size", () => {
+  for (const [size, message] of [
+    ...["0,125", "01,250", "1,25", "12,34,567", "1,2500", "1250,000"].map((value) => [
+      value, /Invalid thousands grouping\. Use no grouping commas or group digits as in 1,250\. Use a decimal point/,
+    ]),
+    ["1,250.5", /Lot size must be an integer/],
+    ["1,250.0000000000000001", /Lot size must be an integer/],
+    ["-1,250", /Lot size must be an integer/],
+  ]) {
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath, [cli, "acceptance", "--input", "-", "--csv"],
+      { encoding: "utf8", input: `lot_size,aql,ltpd\n"${size}",.01,.05\n` },
+    );
+    assert.equal(status, 2, size);
+    assert.equal(stdout, "");
+    assert.match(stderr, /standard input, CSV line 2, column 1 \(lot_size\)/);
+    assert.match(stderr, message);
+  }
+});
+
 test("acceptance --csv can export a binomial plan from flags", () => {
   const args = ["--aql", "0", "--ltpd", "0.5", "--beta", "0.125", "--csv"];
   const plan = run(...args);
@@ -244,7 +276,7 @@ test("acceptance --csv locates missing and bad cells in the input file", (t) => 
     + 'Valve,"Inspect at dock 3\r\nHold for inspection",';
   for (const [row, message] of [
     ["31,,.05", /CSV line 5, column 4 \(aql\):.*enter.*decimal/i],
-    ['"12,00",.01,.05', /CSV line 5, column 3 \(lot_size\):.*integer/i],
+    ['"12,00",.01,.05', /CSV line 5, column 3 \(lot_size\): Invalid thousands grouping/],
   ]) {
     writeFileSync(path, input + row + "\r\n");
     const { status, stdout, stderr } = run("--input", path, "--csv");

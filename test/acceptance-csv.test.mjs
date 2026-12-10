@@ -15,7 +15,7 @@ test("acceptance CSV handles spreadsheet formatting and retains physical line nu
   assert.deepEqual(parseAcceptanceCsv(text), [
     {
       line: 3, columns,
-      settings: { aql: "0.015", ltpd: "0.06", alpha: "0.05", beta: "0.10", populationSize: "1,200" },
+      settings: { aql: "0.015", ltpd: "0.06", alpha: "0.05", beta: "0.10", populationSize: "1200" },
     },
     { line: 5, columns, settings: { aql: "0.02", ltpd: "0.08", alpha: "0.05", beta: "0.10" } },
   ]);
@@ -32,7 +32,7 @@ test("acceptance CSV permits risk and lot_size columns to be omitted", () => {
 test("acceptance CSV recognizes a spreadsheet lot size header", () => {
   const [record] = parseAcceptanceCsv('Part, Lot Size ,AQL,LTPD\r\nBolt,"1,200",.01,.05');
   assert.equal(record.columns.populationSize, 2);
-  assert.equal(record.settings.populationSize, "1,200");
+  assert.equal(record.settings.populationSize, "1200");
   assert.throws(() => parseAcceptanceCsv("aql,ltpd,lot_size,Lot Size"), /column 4 \(lot_size\):.*duplicate/i);
 });
 
@@ -80,7 +80,7 @@ test("acceptance CSV handles quoted spreadsheet notes with line breaks", () => {
     'Seal,"release",,.02,.08',
   ].join("\r\n"));
   assert.deepEqual(records.map(({ line, settings }) => [line, settings]), [
-    [2, { aql: ".01", ltpd: ".05", populationSize: "1,200" }],
+    [2, { aql: ".01", ltpd: ".05", populationSize: "1200" }],
     [6, { aql: ".02", ltpd: ".08" }],
   ]);
   assert.deepEqual(records[0].fieldLines, { aql: 4, ltpd: 4, populationSize: 4 });
