@@ -1,19 +1,19 @@
 {
   "name": "countpower",
   "version": "0.2.2",
-  "description": "Exact one-sided sample-size and power planning for binary counts",
-  "private": true,
+  "description": "Sample size and power for exact one-sided tests on binomial and finite-lot counts",
   "type": "module",
   "license": "MIT",
+  "bin": {
+    "countpower": "bin/countpower.js"
+  },
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "demo": "node examples/finite-lot.js",
-    "serve": "node scripts/serve.js",
+    "start": "node scripts/serve.js",
     "test": "node --test",
-    "test:browser": "playwright test --config browser-test/playwright.config.mjs",
-    "check:release": "node scripts/check-release.js"
+    "test:browser": "playwright test --config browser-test/playwright.config.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1"
