@@ -85,6 +85,14 @@ function exactNumericText(token, maxDecimalPlaces, maxIntegerDigits) {
   return significant.slice(0, point) + "." + significant.slice(point);
 }
 
+export function parseWholeCount(text) {
+  const token = text.trim();
+  if (/^0(?:x[\da-f]+|o[0-7]+|b[01]+)$/i.test(token)) return Number(token);
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(token)) return null;
+  const exact = exactNumericText(token.replace(/^\+/, ""), 0, INTEGER_DIGITS);
+  return exact === null ? null : Number(exact);
+}
+
 export function parseDesignSettings(text) {
   const source = typeof text === "string" ? text.replace(/^\uFEFF/, "") : text;
   const settings = JSON.parse(source);

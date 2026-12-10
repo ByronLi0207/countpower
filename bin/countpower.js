@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { serializeDesignCsv } from "../site/design-csv.js";
-import { parseDesignSettings } from "../site/design-settings.js";
+import { parseDesignSettings, parseWholeCount } from "../site/design-settings.js";
 import { analyzeDesign, MAX_SAMPLE_SIZE } from "../site/power.js";
 import { runAcceptance } from "./acceptance.js";
 
@@ -65,9 +65,10 @@ function readSavedSettings(path) {
 }
 
 function readSettings(argv) {
-  const { values, positionals } = parseArgs({
+  const { values, positionals, tokens } = parseArgs({
     args: argv,
     allowPositionals: true,
+    tokens: true,
     options: {
       p0: { type: "string" }, p1: { type: "string" },
       size: { type: "string" }, k0: { type: "string" }, k1: { type: "string" },
@@ -82,6 +83,12 @@ function readSettings(argv) {
   if (values.help) {
     console.log(usage);
     process.exit(0);
+  }
+  const seen = new Set();
+  for (const token of tokens) {
+    if (token.kind !== "option" || token.value === undefined || token.name === "input") continue;
+    if (seen.has(token.name)) fail(`Pass --${token.name} only once.`);
+    seen.add(token.name);
   }
   if (values.input !== undefined) {
     if (values.input.length !== 1) fail("Pass exactly one settings file to --input.");
@@ -114,16 +121,16 @@ function readSettings(argv) {
     };
   }
   if (model === "lot") {
-    const populationSize = Number(required(values, "size"));
-    const nullValue = Number(required(values, "k0").trim() || NaN);
-    const alternativeValue = Number(required(values, "k1").trim() || NaN);
+    const populationSize = parseWholeCount(required(values, "size"));
+    const nullValue = parseWholeCount(required(values, "k0"));
+    const alternativeValue = parseWholeCount(required(values, "k1"));
     return {
       csv: values.csv,
       settings: {
         model: "hypergeometric",
         direction: alternativeValue > nullValue ? "greater" : "less",
         populationSize, nullValue, alternativeValue, ...common,
-        maxSampleSize: Number(values.max ?? Math.min(MAX_SAMPLE_SIZE, populationSize)),
+        maxSampleSize: values.max === undefined ? Math.min(MAX_SAMPLE_SIZE, populationSize) : parseWholeCount(values.max),
       },
     };
   }

@@ -84,6 +84,30 @@ test("a blank lot count is rejected instead of treated as zero", () => {
   assert.match(stderr, /--k0.*integer from 0 to 1/);
 });
 
+test("finite-lot CLI validates the original whole counts before rounding", () => {
+  const lot = { size: "120", k0: "12", k1: "24", max: "47" };
+  for (const [flag, value] of [
+    ["size", "120.0000000000000001"], ["k0", "12.0000000000000001"],
+    ["k1", "24.0000000000000001"], ["max", "47.0000000000000001"],
+  ]) {
+    const args = Object.entries({ ...lot, [flag]: value }).flatMap(([name, val]) => [`--${name}`, val]);
+    const { status, stdout, stderr } = run("lot", ...args);
+    assert.equal(status, 2, `--${flag}`);
+    assert.equal(stdout, "");
+    assert.match(stderr, new RegExp(`--${flag}: .*must be an integer`));
+  }
+  const exact = run("lot", "--size", "0120", "--k0", "12.0", "--k1", "2.4e1", "--max", "+47");
+  assert.equal(exact.status, 0, exact.stderr);
+  assert.equal(exact.stdout, run("lot", "--size", "120", "--k0", "12", "--k1", "24", "--max", "47").stdout);
+});
+
+test("design rejects repeated single-value options", () => {
+  const { status, stdout, stderr } = run("binomial", "--p0", "0.20", "--p1", "0.40", "--alpha", "0.01", "--alpha=0.05");
+  assert.equal(status, 2);
+  assert.equal(stdout, "");
+  assert.match(stderr, /Pass --alpha only once/);
+});
+
 test("equal null and alternative values identify the needed change", () => {
   for (const [args, option] of [
     [["lot", "--size", "1", "--k0", "0", "--k1", "0"], "--k1"],

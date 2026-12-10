@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
@@ -29,6 +30,23 @@ const requiredFields = ["aql", "ltpd"];
 const flags = { populationSize: "size", maxSampleSize: "max" };
 const maxCachedPlans = 1024;
 
+function decodeCsv(bytes, source) {
+  const contents = bytes.toString("utf8");
+  if (isUtf8(bytes)) return contents;
+
+  // Find the first replacement added by decoding, skipping literal U+FFFD.
+  const replacement = Buffer.from("\uFFFD");
+  let offset = 0;
+  for (const character of contents) {
+    const size = Buffer.byteLength(character);
+    if (character === "\uFFFD" && !bytes.subarray(offset, offset + size).equals(replacement)) break;
+    offset += size;
+  }
+  const lines = bytes.toString("utf8", 0, offset).replace(/^\uFEFF/, "").split(/\r\n|[\r\n]/);
+  const column = [...lines.at(-1)].length + 1;
+  throw new Error(`${source} line ${lines.length}, text column ${column}: Invalid UTF-8. Save the CSV as UTF-8 and retry.`);
+}
+
 function readRecords(values, csvSource) {
   if (values.input === undefined) {
     for (const field of requiredFields) {
@@ -40,15 +58,15 @@ function readRecords(values, csvSource) {
   if ([...requiredFields, "alpha", "beta", "size"].some((field) => values[field] !== undefined)) {
     throw new Error("Use --input with a CSV file or enter the plan parameters as flags.");
   }
-  let contents;
+  let bytes;
   try {
-    contents = readFileSync(values.input === "-" ? 0 : values.input, "utf8");
+    bytes = readFileSync(values.input === "-" ? 0 : values.input);
   } catch (error) {
     if (values.input === "-") throw new Error("Could not read standard input. Pipe in CSV text or pass a file to --input.");
     const action = error.code === "EISDIR" ? "Pass the path to a CSV file." : "Check that the file exists and is readable.";
     throw new Error(`Could not read CSV file ${JSON.stringify(values.input)}. ${action}`);
   }
-  return parseAcceptanceCsv(contents, csvSource);
+  return parseAcceptanceCsv(decodeCsv(bytes, csvSource), csvSource);
 }
 
 function solve(record, maxSampleSize, csvSource) {
@@ -67,15 +85,20 @@ function solve(record, maxSampleSize, csvSource) {
   }
 }
 
-function formatProbability(value) {
+function formatProbability(value, limit = 1, roundedToEndpoint = false) {
+  if (roundedToEndpoint) return value === 0 ? "positive but rounds to 0" : "just below 1";
   const rounded = Number(value.toPrecision(8));
-  return String(rounded === 1 ? value : rounded);
+  return String(rounded === 1 || rounded > limit ? value : rounded);
 }
 
-function formatPercent(value, digits) {
+function formatPercent(value, digits, riskLimit) {
   const percentage = 100 * value;
   const rounded = Number(percentage.toPrecision(digits));
-  return `${rounded === 100 ? percentage : rounded}%`;
+  const limit = riskLimit === undefined ? 100 : Number(`${riskLimit.trim()}e2`);
+  if (rounded < 100 && rounded <= limit) return `${rounded}%`;
+  // The exact risk check already established this bound, even if scaling
+  // the floating-point probability to a percentage rounds above it.
+  return percentage <= limit ? `${percentage}%` : `at most ${limit}%`;
 }
 
 function riskPoint({ defectiveCount, defectiveFraction }, populationSize) {
@@ -97,8 +120,8 @@ function summary({ line, settings }, { populationSize, maxSampleSize, plan }, de
     lines.push(
       `Plan meets both risk limits${source}.`,
       `${sample} ${rule}`,
-      `Risk of rejecting at AQL (${riskPoint(oc[0], populationSize)}): ${formatPercent(producerRisk, 8)}.`,
-      `Risk of accepting at LTPD (${riskPoint(oc.at(-1), populationSize)}): ${formatPercent(consumerRisk, 8)}.`,
+      `Risk of rejecting at AQL (${riskPoint(oc[0], populationSize)}): ${formatPercent(producerRisk, 8, settings.alpha)}.`,
+      `Risk of accepting at LTPD (${riskPoint(oc.at(-1), populationSize)}): ${formatPercent(consumerRisk, 8, settings.beta)}.`,
     );
   }
   if (!details) {
@@ -115,7 +138,8 @@ function summary({ line, settings }, { populationSize, maxSampleSize, plan }, de
   for (const row of plan.oc) {
     const fields = [row.point, formatProbability(row.defectiveFraction)];
     if (finiteLot) fields.push(row.defectiveCount);
-    fields.push(formatProbability(row.acceptanceProbability));
+    const limit = row.point === "LTPD" ? Number(beta) : 1;
+    fields.push(formatProbability(row.acceptanceProbability, limit, row.acceptanceProbabilityRoundedToEndpoint));
     lines.push(fields.join(","));
   }
   return lines.join("\n");
@@ -123,7 +147,7 @@ function summary({ line, settings }, { populationSize, maxSampleSize, plan }, de
 
 export function runAcceptance(args) {
   try {
-    const { values } = parseArgs({ args, options: {
+    const { values, tokens } = parseArgs({ args, tokens: true, options: {
       aql: { type: "string" }, ltpd: { type: "string" },
       alpha: { type: "string" }, beta: { type: "string" },
       size: { type: "string" }, max: { type: "string" },
@@ -133,8 +157,14 @@ export function runAcceptance(args) {
       process.stdout.write(usage);
       return 0;
     }
+    const seen = new Set();
+    for (const token of tokens) {
+      if (token.kind !== "option" || token.value === undefined) continue;
+      if (seen.has(token.name)) throw new Error(`Pass --${token.name} only once.`);
+      seen.add(token.name);
+    }
     let csvSource = "CSV";
-    if (values.csv && values.input !== undefined) {
+    if (values.input !== undefined) {
       const source = values.input === "-" ? "standard input" : JSON.stringify(values.input);
       csvSource = `${source}, CSV`;
     }

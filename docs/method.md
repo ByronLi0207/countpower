@@ -230,9 +230,11 @@ npx github:ByronLi0207/countpower acceptance --size 31 --aql 0.01 --ltpd 0.05 --
 
 ## Plan several lots at once
 
-A CSV has one plan specification per row. Use `aql` and `ltpd` headers.
+A UTF-8 CSV has one plan specification per row. Use `aql` and `ltpd` headers.
 Optional headers are `lot_size`, `alpha`, `beta`, `part` and `lot_id`.
 Headers ignore case and surrounding spaces. `Lot Size` and `Lot ID` also work.
+Use `Producer Risk` or `producer_risk` for `alpha` and `Consumer Risk` or
+`consumer_risk` for `beta`. Use one header for each field.
 Quote counts such as `"1,200"` and leave lot size blank for the binomial model.
 A blank risk uses its default. The planner ignores extra columns.
 
@@ -242,8 +244,8 @@ Run from the cloned repository root. [The example](../examples/receiving-lots.cs
 Read the file directly or pass it to standard input.
 
 ```sh
-npx github:ByronLi0207/countpower acceptance --input examples/receiving-lots.csv
-npx github:ByronLi0207/countpower acceptance --input - < examples/receiving-lots.csv
+node bin/countpower.js acceptance --input examples/receiving-lots.csv
+node bin/countpower.js acceptance --input - < examples/receiving-lots.csv
 ```
 
 <a name="export-acceptance-plans-to-a-receiving-sheet"></a>
@@ -252,7 +254,7 @@ Use `--csv` for one result row per specification. The search checks up to 5,000
 items or the lot size if smaller. Use `--max` to lower the limit.
 
 ```sh
-npx github:ByronLi0207/countpower acceptance --input examples/receiving-lots.csv --max 150 --csv
+node bin/countpower.js acceptance --input examples/receiving-lots.csv --max 150 --csv
 ```
 
 ```csv
@@ -261,7 +263,11 @@ met,M8 flange bolt,FB-261210-07,2,1200,128,3,12,0.030981159010953867,60,0.099499
 infeasible,EPDM seal,ES-261210-14,3,800,,,4,,16,
 ```
 
-The export keeps optional `part` and `lot_id` values. Use `input_line` to match rows without IDs. A plan entered with flags uses line 1.
+The export keeps optional `part` and `lot_id` values. Match by a unique
+`lot_id`, such as `FB-261210-07`, when copying a plan back to the receiving sheet.
+Without an ID, use `input_line` to find the start of the record in the original
+CSV text. It counts physical lines from 1, including blank lines and line breaks
+inside quoted cells. A plan entered with flags uses line 1.
 Risks are decimal fractions. The lot size and defect counts are blank for the binomial model.
 The sample size, acceptance number and risks are blank when no plan meets both limits within the search.
 Exit status 1 means at least one plan fell short, as in this export. Exit status 2 means an input error.

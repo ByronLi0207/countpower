@@ -378,9 +378,13 @@ export function planAcceptanceSampling({
     }
     const oc = points.map(([point, value, { accepted, denominator }]) => {
       const acceptanceProbability = asNumber(accepted, denominator);
-      return finiteLot
+      const row = finiteLot
         ? { point, defectiveCount: value, defectiveFraction: value / population, acceptanceProbability }
         : { point, defectiveFraction: asNumber(value.numerator, value.denominator), acceptanceProbability };
+      if (roundedToEndpoint(acceptanceProbability, accepted, denominator)) {
+        row.acceptanceProbabilityRoundedToEndpoint = true;
+      }
+      return row;
     });
     return {
       ...result,

@@ -36,6 +36,40 @@ test("acceptance CSV recognizes a spreadsheet lot size header", () => {
   assert.throws(() => parseAcceptanceCsv("aql,ltpd,lot_size,Lot Size"), /column 4 \(lot_size\):.*duplicate/i);
 });
 
+test("acceptance CSV uses spreadsheet producer and consumer risk headers", () => {
+  const [record] = parseAcceptanceCsv([
+    "Part,Lot ID,Lot Size,AQL,LTPD,Producer Risk,Consumer Risk",
+    "Bolt,000243,1200,.01,.05,.01,.05",
+  ].join("\n"));
+  assert.deepEqual(record.columns, { aql: 4, ltpd: 5, alpha: 6, beta: 7, populationSize: 3 });
+  assert.deepEqual(record.settings, { aql: ".01", ltpd: ".05", alpha: ".01", beta: ".05", populationSize: "1200" });
+});
+
+test("acceptance CSV rejects risk headers that map to the same limit", () => {
+  assert.throws(
+    () => parseAcceptanceCsv("AQL,LTPD,alpha,Producer Risk\n.01,.05,.03,.01", "risks.csv"),
+    /risks\.csv line 1, column 4 \(alpha\):.*duplicate.*keep.*column 3/i,
+  );
+  assert.throws(
+    () => parseAcceptanceCsv("AQL,LTPD,consumer_risk,beta\n.01,.05,.05,.10", "risks.csv"),
+    /risks\.csv line 1, column 4 \(beta\):.*duplicate.*keep.*column 3/i,
+  );
+});
+
+test("acceptance CSV recognizes nonbreaking spaces in spreadsheet lot headers", () => {
+  const [record] = parseAcceptanceCsv([
+    "Part,Lot\u00a0ID,Lot\u00a0Size,AQL,LTPD",
+    "Housing seal,000243,240,.005,.03",
+  ].join("\n"));
+  assert.equal(record.lotId, "000243");
+  assert.equal(record.columns.populationSize, 3);
+  assert.equal(record.settings.populationSize, "240");
+  assert.throws(
+    () => parseAcceptanceCsv("AQL,LTPD,Lot ID,Lot\u00a0ID\n.005,.03,000243,000244", "erp.csv"),
+    /erp\.csv line 1, column 4 \(lot_id\):.*duplicate.*keep.*column 3/i,
+  );
+});
+
 test("acceptance CSV handles quoted spreadsheet notes with line breaks", () => {
   const records = parseAcceptanceCsv([
     "\uFEFFPart,Notes,lot_size,aql,ltpd",

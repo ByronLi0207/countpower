@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -133,6 +133,42 @@ test("an unreadable CSV names the path and how to correct it", () => {
   assert.match(directoryResult.stderr, /Pass the path to a CSV file/);
 });
 
+test("acceptance rejects repeated single-value options before planning", () => {
+  const lots = fileURLToPath(new URL("../examples/receiving-lots.csv", import.meta.url));
+  const direct = ["--aql", ".01", "--ltpd", ".05"];
+  for (const [name, args] of [
+    ["input", ["--input", lots, "--max", "150", "--csv", `--input=${example}`]],
+    ["alpha", [...direct, "--alpha", ".01", "--alpha", ".05"]],
+    ["beta", [...direct, "--beta", ".05", "--beta", ".10"]],
+  ]) {
+    const { status, stdout, stderr } = run(...args);
+    assert.equal(status, 2, `--${name}`);
+    assert.equal(stdout, "");
+    assert.match(stderr, new RegExp(`Pass --${name} only once`));
+  }
+});
+
+test("acceptance rejects malformed UTF-8 in files and standard input", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "countpower-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "legacy.csv");
+  writeFileSync(path, Buffer.concat([
+    Buffer.from("\uFEFFPart,Lot ID,Lot Size,AQL,LTPD\r\n\uFFFD Caf\u00E9,"),
+    Buffer.from([0xc9]),
+    Buffer.from("-012,240,.005,.03\r\n"),
+  ]));
+  const fromFile = run("--input", path, "--csv");
+  const fromPipe = spawnSync(process.execPath, [cli, "acceptance", "--input", "-"], {
+    encoding: "utf8", input: readFileSync(path),
+  });
+  for (const [result, source] of [[fromFile, path], [fromPipe, "standard input"]]) {
+    assert.equal(result.status, 2, source);
+    assert.equal(result.stdout, "");
+    assert.ok(result.stderr.includes(source));
+    assert.match(result.stderr, /line 2, text column 8: Invalid UTF-8\. Save the CSV as UTF-8/);
+  }
+});
+
 const csvHeader = "status,part,lot_id,input_line,lot_size,sample_size,acceptance_number,"
   + "aql_defective_count,producer_risk,ltpd_defective_count,consumer_risk";
 
@@ -158,7 +194,7 @@ test("acceptance --csv rejects conflicting lot ID headers", (t) => {
   assert.equal(status, 2);
   assert.equal(stdout, "");
   assert.ok(stderr.includes(path), stderr);
-  assert.match(stderr, /line 1, column 3 \(lot_id\): Duplicate header\. Keep one column with this name\./);
+  assert.match(stderr, /line 1, column 3 \(lot_id\): Duplicate header\. Keep either this column or column 2 for "lot_id"\./);
 });
 
 test("acceptance --csv keeps one row per lot from a spreadsheet export", () => {

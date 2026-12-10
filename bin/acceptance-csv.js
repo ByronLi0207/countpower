@@ -1,5 +1,9 @@
 const requiredHeaders = ["aql", "ltpd"];
 const planFields = { aql: "aql", ltpd: "ltpd", alpha: "alpha", beta: "beta", lot_size: "populationSize" };
+const headerAliases = new Map([
+  ["lot_id", "lot_id"], ["lot_size", "lot_size"],
+  ["producer_risk", "alpha"], ["consumer_risk", "beta"],
+]);
 
 const csvHeaders = [
   "status", "part", "lot_id", "input_line", "lot_size", "sample_size", "acceptance_number",
@@ -53,13 +57,16 @@ export function parseAcceptanceCsv(text, source = "CSV") {
   const headerRecord = readRecord(text, cursor, csvError);
   if (!headerRecord) throw csvError(1, 1, "Expected a header row. Add aql and ltpd column names.");
 
-  const headers = headerRecord.fields.map(({ value }) => value.trim().toLowerCase().replace(/^lot[ \t]+(id|size)$/, "lot_$1"));
+  const headers = headerRecord.fields.map(({ value }) => {
+    const header = value.trim().toLowerCase();
+    return headerAliases.get(header.replace(/[^\S\r\n]+/g, "_")) ?? header;
+  });
   const headerColumns = new Map();
   for (const [index, header] of headers.entries()) {
     const { line } = headerRecord.fields[index];
     if (header === "") throw csvError(line, index + 1, "Header is empty. Name or remove this column.");
     if (headerColumns.has(header)) {
-      throw csvError(line, index + 1, "Duplicate header. Keep one column with this name.", header);
+      throw csvError(line, index + 1, `Duplicate header. Keep either this column or column ${headerColumns.get(header)} for ${JSON.stringify(header)}.`, header);
     }
     headerColumns.set(header, index + 1);
   }
