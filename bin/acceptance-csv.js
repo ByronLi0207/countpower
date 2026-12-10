@@ -6,13 +6,16 @@ const headerAliases = new Map([
 ]);
 const handoffAliases = new Map([
   ["inspection_lot", "lot_id"], ["received_qty_(pcs)", "lot_size"], ["lot_size_(pcs)", "lot_size"],
+  ["inspection_instruction", "inspection_instruction"],
   ["part_number", "part"], ["sku", "part"], ["po_number", "po_number"],
   ["supplier_batch", "supplier_batch"], ["receiving_dock", "receiving_dock"],
   ["spec_revision", "spec_revision"], ["spec_version", "spec_revision"],
   ["receipt_date", "receipt_date"], ["receiving_date", "receipt_date"],
   ["producer_risk_limit", "alpha"], ["consumer_risk_limit", "beta"],
 ]);
-const handoffFields = ["po_number", "supplier_batch", "receiving_dock", "spec_revision", "receipt_date"];
+const handoffFields = [
+  "inspection_instruction", "po_number", "supplier_batch", "receiving_dock", "spec_revision", "receipt_date",
+];
 const groupedNumber = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
 
 const csvHeaders = [

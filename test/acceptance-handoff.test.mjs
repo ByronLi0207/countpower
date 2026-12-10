@@ -29,11 +29,11 @@ function handoff({ source, sheet }, ...options) {
 
 test("the CSV sheet preserves ERP metadata and distinguishes ready and held lots", (t) => {
   const input = [
-    "\uFEFF  INSPECTION lot , PO  Number , Supplier Batch ,Receiving Dock,Spec Version,SKU,Receipt Date, received qty (pcs) ,AQL,LTPD,Producer Risk Limit,Consumer Risk Limit",
-    '000001,000102,"SUP, ""A""",Dock 1,Rév C,BR-01,2026-11-03,"1,250",0,.95,,',
+    "\uFEFF  INSPECTION lot , PO  Number , Supplier Batch ,Receiving Dock,Spec Version,SKU,Receipt Date, received qty (pcs) ,AQL,LTPD,Producer Risk Limit,Consumer Risk Limit, Inspection Instruction ",
+    '000001,000102,"SUP, ""A""",Dock 1,Rév C,BR-01,2026-11-03,"1,250",0,.95,,," WI-318 §2, Shore A 65–75 "',
     "  ",
-    "L-008,PO-0103,SUP-9,Dock 2,Rev D,BR-03,11/4/2026,8,.3,.6,.15,.30",
-    'L-016,PO-0104,SUP-10,Dock 3,Rev E,BR-04,11/5/2026,"6,000",0,.0001,,',
+    "L-008,PO-0103,SUP-9,Dock 2,Rev D,BR-03,11/4/2026,8,.3,.6,.15,.30,",
+    'L-016,PO-0104,SUP-10,Dock 3,Rev E,BR-04,11/5/2026,"6,000",0,.0001,,,',
     "",
   ].join("\r\n");
   const paths = files(t, input);
@@ -53,25 +53,22 @@ test("the CSV sheet preserves ERP metadata and distinguishes ready and held lots
   assert.equal(end, "");
   assert.doesNotMatch(csv.replaceAll("\r\n", ""), /[\r\n]/);
   assert.equal(head, [
-    "Inspection Lot", "PO Number", "Supplier Batch", "Receiving Dock", "Spec Revision", "Part", "Receipt Date",
+    "Inspection Lot", "Inspection Instruction", "PO Number", "Supplier Batch", "Receiving Dock", "Spec Revision", "Part", "Receipt Date",
     "Received Qty (pcs)", "AQL (fraction)", "LTPD (fraction)", "Producer Risk Limit (fraction)",
     "Consumer Risk Limit (fraction)", "Sample Cap (pcs)", "Status", "Random Sample (pcs)",
     "Accept At Most (defective pcs)", "Reject At Least (defective pcs)", "Minimum Sample (pcs)",
-    "Extra Sample Above Cap (pcs)", "Search Limit (pcs)", "Action", "Tool Version",
+    "Extra Sample Above Cap (pcs)", "Search Limit (pcs)", "Tool Version",
   ].join(","));
   const version = ready.slice(ready.lastIndexOf(",") + 1);
   assert.match(version, /^\d+\.\d+\.\d+$/);
-  assert.equal(ready, '000001,000102,"SUP, ""A""",Dock 1,Rév C,BR-01,2026-11-03,1250,0,.95,0.05,0.10,2,Ready,1,0,1,1,0,2,'
-    + `Draw a random sample without replacement. Apply the accept or reject count shown.,${version}`);
-  assert.equal(overCap, "L-008,PO-0103,SUP-9,Dock 2,Rev D,BR-03,11/4/2026,8,.3,.6,.15,.30,2,Hold,,,,3,1,8,"
-    + `Hold for quality supervisor approval to increase the sample cap.,${version}`);
+  assert.equal(ready, '000001," WI-318 §2, Shore A 65–75 ",000102,"SUP, ""A""",Dock 1,Rév C,BR-01,2026-11-03,1250,0,.95,0.05,0.10,2,Ready,1,0,1,,,2,' + version);
+  assert.equal(overCap, `L-008,,PO-0103,SUP-9,Dock 2,Rev D,BR-03,11/4/2026,8,.3,.6,.15,.30,2,Hold,,,,3,1,8,${version}`);
   // With one defective piece at LTPD, even sampling 5,000 leaves a 1,000/6,000 chance of accepting.
-  assert.equal(exhausted, "L-016,PO-0104,SUP-10,Dock 3,Rev E,BR-04,11/5/2026,6000,0,.0001,0.05,0.10,2,Hold,,,,,,5000,"
-    + `Hold for quality supervisor review. No plan found through 5000 pcs.,${version}`);
+  assert.equal(exhausted, `L-016,,PO-0104,SUP-10,Dock 3,Rev E,BR-04,11/5/2026,6000,0,.0001,0.05,0.10,2,Hold,,,,,,5000,${version}`);
 });
 
 test("the finite-lot cutoff agrees with hand counts of equally likely samples", (t) => {
-  const paths = files(t, `${header}\n${smallLot}\n`);
+  const paths = files(t, `${header},Inspection Instruction\n${smallLot},\n`);
   const { status, stderr } = handoff(paths, "--max", "3");
   assert.equal(status, 0, stderr);
 
@@ -85,19 +82,49 @@ test("the finite-lot cutoff agrees with hand counts of equally likely samples", 
   assert.equal(report["Random Sample (pcs)"], "3");
   assert.equal(report["Accept At Most (defective pcs)"], "1");
   assert.equal(report["Reject At Least (defective pcs)"], "2");
+  for (const name of ["PO Number", "Inspection Instruction", "Minimum Sample (pcs)", "Extra Sample Above Cap (pcs)"]) {
+    assert.ok(!columns.includes(name), `${name} has no value in this export`);
+  }
 });
 
-test("the Markdown sheet keeps export text inside its table cells", (t) => {
-  const input = `${header},Supplier Batch,Receiving Dock\r\n${smallLot},"[Batch | A] <Label>","Dock 2\r\nUpper"\r\n`;
+test("the CSV sheet only includes decision columns with a value in the run", (t) => {
+  const paths = files(t, `${header}\n${smallLot}\n`);
+  const { status, stderr } = handoff(paths, "--max", "2");
+  assert.equal(status, 1, stderr);
+  const [columns, cells] = readFileSync(paths.sheet, "utf8").slice(1).split("\r\n").map((line) => line.split(","));
+  const report = Object.fromEntries(columns.map((name, index) => [name, cells[index]]));
+  assert.equal(report["Minimum Sample (pcs)"], "3");
+  assert.equal(report["Extra Sample Above Cap (pcs)"], "1");
+  for (const name of ["Random Sample (pcs)", "Accept At Most (defective pcs)", "Reject At Least (defective pcs)"]) {
+    assert.ok(!columns.includes(name), `${name} has no value in this export`);
+  }
+});
+
+test("the Markdown sheet gives decisions and keeps export text inside its cells", (t) => {
+  const input = `${header},Spec Revision,Inspection Instruction\r\n${smallLot},"[Rev | A] <Label>","WI-318 §2, Shore A\r\n65–75"\r\n`;
   const paths = files(t, input, "md");
-  const { status, stderr } = handoff(paths);
+  const { status, stderr } = handoff(paths, "--max", "3");
   assert.equal(status, 0, stderr);
   const markdown = readFileSync(paths.sheet, "utf8");
   assert.match(markdown, /^# Incoming inspection sheet\n\n1 lot ready\./);
   assert.match(markdown, /^Tool version `[\d.]+`$/m);
-  assert.match(markdown, /^\| Inspection Lot \| PO Number \| Supplier Batch \| Receiving Dock \|/m);
-  assert.match(markdown, /^\| L-008 \|  \| &#91;Batch &#124; A&#93; &#60;Label&#62; \| Dock 2<br>Upper \|/m);
-  assert.match(markdown, /\| \.3 \| \.6 \| \.15 \| \.30 \| 5000 \| Ready \| 3 \| 1 \| 2 \| 3 \| 0 \| 8 \|/);
+  const [notes, table] = markdown.split("\n| Inspection Lot");
+  assert.match(notes, /sample cap: 3 pcs per lot/i);
+  assert.match(notes, /sample and defect counts are in pieces/i);
+  assert.match(notes, /draw a random sample without replacement/i);
+  assert.match(notes, /blank minimum.*no plan/i);
+  assert.equal(table.split("\n")[0], " | Inspection Instruction | Spec Revision | Status | Random Sample | Accept At Most | Reject At Least | Minimum Sample | Extra Sample Above Cap |");
+  assert.match(markdown, /^\| L-008 \| WI-318 §2, Shore A<br>65–75 \| &#91;Rev &#124; A&#93; &#60;Label&#62; \| Ready \| 3 \| 1 \| 2 \|  \|  \|$/m);
+});
+
+test("the Markdown sheet leaves an unused instruction column out", (t) => {
+  const paths = files(t, `${header},Spec Revision,Inspection Instruction\n${smallLot},Rev D,\n`, "md");
+  const { status, stderr } = handoff(paths, "--max", "2");
+  assert.equal(status, 1, stderr);
+  const markdown = readFileSync(paths.sheet, "utf8");
+  const headerLine = markdown.split("\n").find((line) => line.startsWith("| Inspection Lot"));
+  assert.equal(headerLine, "| Inspection Lot | Spec Revision | Status | Random Sample | Accept At Most | Reject At Least | Minimum Sample | Extra Sample Above Cap |");
+  assert.match(markdown, /^\| L-008 \| Rev D \| Hold \|  \|  \|  \| 3 \| 1 \|$/m);
 });
 
 test("bad handoff input identifies the file, cell, and correction without writing a sheet", (t) => {

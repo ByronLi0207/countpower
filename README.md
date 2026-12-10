@@ -37,18 +37,18 @@ For the file examples and local commands, run
 | --- | --- | --- |
 | Plan a test for a finite lot | `npx github:ByronLi0207/countpower lot --size 120 --k0 12 --k1 24` | [Finite lot test](docs/method.md#plan-a-test-for-a-finite-lot) |
 | Set the test limits | `npx github:ByronLi0207/countpower binomial --p0 0.20 --p1 0.40 --alpha 0.05 --power 0.90 --max 120` | [Test options](docs/method.md#set-the-test-limits) |
-| Export power by sample size | `node bin/countpower.js lot --size 120 --k0 12 --k1 24 --csv > inspection.csv` | [CSV reference](docs/method.md#csv-reference) |
+| Export power by sample size | `node bin/countpower.js lot --size 120 --k0 12 --k1 24 --csv > power-by-size.csv` | [CSV reference](docs/method.md#csv-reference) |
 | Reuse a saved test design | `node bin/countpower.js --input examples/custom-design.json --csv > lower-count.csv` | [Saved design JSON fields](docs/method.md#replay-a-saved-design) |
 | Set a rule for accepting a finite lot | `npx github:ByronLi0207/countpower acceptance --size 31 --aql 0.01 --ltpd 0.05` | [One lot](docs/method.md#set-a-rule-for-one-lot) |
 | Set a rule for independent trials | `npx github:ByronLi0207/countpower acceptance --aql 0.01 --ltpd 0.05 --alpha 0.05 --beta 0.10` | [Independent trials](docs/method.md#set-a-rule-for-independent-trials) |
 | Inspect the inputs and acceptance probabilities | `npx github:ByronLi0207/countpower acceptance --size 31 --aql 0.01 --ltpd 0.05 --details` | [Plan details](docs/method.md#see-how-a-plan-was-calculated) |
 | Plan several lots from a file | `node bin/countpower.js acceptance --input examples/receiving-lots.csv` | [Batch CSV headers](docs/method.md#plan-several-lots-at-once) |
 | Read lot specifications from standard input | `node bin/countpower.js acceptance --input - < examples/receiving-lots.csv` | [Standard input](docs/method.md#read-lots-from-standard-input) |
-| Export plans to a receiving sheet | `node bin/countpower.js acceptance --input examples/receiving-lots.csv --max 150 --csv` | [Batch CSV export](docs/method.md#export-acceptance-plans-to-a-receiving-sheet) |
-| Write an incoming inspection sheet | `npx github:ByronLi0207/countpower acceptance --input receiving.csv --max 180 --handoff inspection.csv` | [Inspection sheet](docs/method.md#write-an-incoming-inspection-sheet) |
+| Export risk calculations CSV | `node bin/countpower.js acceptance --input examples/receiving-lots.csv --max 150 --csv` | [Risk CSV](docs/method.md#export-acceptance-plans-to-a-receiving-sheet) |
+| Write an incoming inspection sheet | `node bin/countpower.js acceptance --input examples/receiving-handoff.csv --max 180 --handoff inspection.csv` | [Inspection sheet](docs/method.md#write-an-incoming-inspection-sheet) |
 | Run the calculator on your computer | `npm start -- 0` or `npm start` | [Local calculator](docs/method.md#run-the-calculator-locally) |
 | Call the engine from JavaScript | `node design.mjs` | [Create `design.mjs`](docs/method.md#use-from-javascript) |
-| Plan an inspection with real line-test data | `npx github:ByronLi0207/countpower --input secom-design.json` | [SECOM case](docs/case-secom.md) |
+| Plan an inspection with real line-test data | `node bin/countpower.js --input examples/secom-design.json` | [SECOM case](docs/case-secom.md) |
 
 ## Inputs
 

@@ -92,7 +92,7 @@ for the search across all sample sizes. The CLI's `--csv` writes the full
 table to standard output. For example, from the repository root:
 
 ```sh
-node bin/countpower.js lot --size 120 --k0 12 --k1 24 --csv > inspection.csv
+node bin/countpower.js lot --size 120 --k0 12 --k1 24 --csv > power-by-size.csv
 ```
 
 The row for n = 47 is line 48, counting the header.
@@ -251,8 +251,8 @@ node bin/countpower.js acceptance --input - < examples/receiving-lots.csv
 
 <a name="export-acceptance-plans-to-a-receiving-sheet"></a>
 
-Use `--csv` for one result row per specification. The search checks up to 5,000
-items or the lot size if smaller. Use `--max` to lower the limit.
+Use `--csv` to export calculated risks, one row per specification. The search
+checks up to 5,000 items or the lot size if smaller. Use `--max` to lower the limit.
 
 ```sh
 node bin/countpower.js acceptance --input examples/receiving-lots.csv --max 150 --csv
@@ -278,9 +278,11 @@ The CSV uses CRLF line endings.
 
 ## Write an incoming inspection sheet
 
-Use `--handoff` to send receiving staff a random sample size and the counts
-for accepting or rejecting each lot. This example uses two synthetic receipts.
-Pass a new `.csv` or `.md` path. Its extension sets the output format.
+From the cloned repository root, use [the example CSV](../examples/receiving-handoff.csv)
+with two synthetic receipts. Use `--handoff` to give receiving staff the
+sample size and the counts for accepting or rejecting each lot. Pass a new
+`.md` path for a short table or a new `.csv` path for the receiving records
+and plan inputs.
 
 ```sh
 node bin/countpower.js acceptance --input examples/receiving-handoff.csv --max 180 --handoff inspection.csv
@@ -291,31 +293,41 @@ node bin/countpower.js acceptance --input examples/receiving-handoff.csv --max 1
 Inspection sheet written to "inspection.csv".
 ```
 
-Selected columns from the sheet show what receiving staff can do.
+Use this command to write the short table.
 
-| Inspection Lot | Spec Revision | Status | Random Sample (pcs) | Accept At Most (defective pcs) | Reject At Least (defective pcs) | Minimum Sample (pcs) | Extra Sample Above Cap (pcs) |
+```sh
+node bin/countpower.js acceptance --input examples/receiving-handoff.csv --max 180 --handoff inspection.md
+```
+
+Sample cap: 180 pcs per lot. Sample and defect counts are in pieces.
+For ready lots, draw a random sample without replacement and apply the accept or reject count.
+Send held lots to a quality supervisor. A minimum above the cap needs approval.
+A blank minimum for a held lot means no plan met both risk limits through 5,000 pieces or the lot size, whichever is smaller.
+
+| Inspection Lot | Spec Revision | Status | Random Sample | Accept At Most | Reject At Least | Minimum Sample | Extra Sample Above Cap |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| L2611-001 | Rev 2 | Ready | 128 | 3 | 4 | 128 | 0 |
-| L2611-002 | Rev 3 | Hold | | | | 296 | 116 |
+| L2611-001 | Rev 2 | Ready | 128 | 3 | 4 |  |  |
+| L2611-002 | Rev 3 | Hold |  |  |  | 296 | 116 |
 
 Give each row an `Inspection Lot`, `Received Qty (pcs)`, `AQL` and `LTPD`.
 `Lot ID`, `Lot Size` and `Lot Size (pcs)` also work. Rates and risk limits are
 decimal fractions, such as `0.05` for 5%. Use `Producer Risk` and `Consumer Risk`
 or the usual `alpha` and `beta` columns. Blank risks use the usual defaults.
-The sheet carries `PO Number`, `Supplier Batch`, `Receiving Dock`, `Spec Revision`,
+If the input includes `Inspection Instruction`, the sheet copies it as written
+next to `Inspection Lot`. A wholly blank instruction column is omitted. The CSV
+also carries `PO Number`, `Supplier Batch`, `Receiving Dock`, `Spec Revision`,
 `Part` and `Receipt Date` when present. Use `Part Number` or `SKU` for `Part`
 and `Spec Version` for `Spec Revision`. Dates pass through as written, such as
 `2026-11-01` and `11/01/2026`. Header case and extra spaces are ignored.
 
-`--max` is the piece cap for each lot. A lot on hold has no authorized sample
-or decision rule in the sheet. The planner checks for a minimum sample under
-the same risk limits through 5,000 pieces or the lot size, whichever is smaller.
-If it finds a larger plan, the sheet gives the extra pieces the supervisor
-would need to approve. Otherwise it states the search limit in the action.
-The command writes the sheet and exits with status 1 if any lot is on hold.
+`--max` is the piece cap for each lot. Only ready lots show a sample size and
+decision rule. Only held lots show a minimum sample and the number of pieces
+above the cap. The command writes the sheet and exits with status 1 if any lot
+is on hold.
 
-The last column gives the tool version. The CSV uses UTF-8 with a byte-order mark for
-Excel. To keep leading zeros and date spelling in Excel, import the CSV with
+The CSV omits columns that are blank across all rows. It gives the search limit
+and tool version and uses UTF-8 with a byte-order mark for Excel. To keep leading
+zeros and date spelling in Excel, import the CSV with
 **From Text/CSV** and set those columns to **Text**. [Excel CSV import guide](https://support.microsoft.com/en-us/excel/import-or-export-text-txt-or-csv-files)
 
 ## Use the calculator in a browser
