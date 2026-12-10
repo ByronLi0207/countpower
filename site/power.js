@@ -178,7 +178,10 @@ function prepareDesign({
       nullCount = population - nullCount;
       alternativeCount = population - alternativeCount;
     }
-    if (alternativeCount <= nullCount) {
+    if (alternativeCount === nullCount) {
+      throw inputError("alternativeValue", "The alternative count must differ from the null count.");
+    }
+    if (alternativeCount < nullCount) {
       throw inputError("alternativeValue", `The alternative count must be ${relation} than the null count.`);
     }
     nullDistribution = (n, denominator) => hypergeometric(n, population, nullCount, denominator);
@@ -191,7 +194,11 @@ function prepareDesign({
       nullRate = complement(nullRate);
       alternativeRate = complement(alternativeRate);
     }
-    if (compare(alternativeRate, nullRate) <= 0n) {
+    const comparison = compare(alternativeRate, nullRate);
+    if (comparison === 0n) {
+      throw inputError("alternativeValue", "The alternative probability must differ from the null probability.");
+    }
+    if (comparison < 0n) {
       throw inputError("alternativeValue", `The alternative probability must be ${relation} than the null probability.`);
     }
     nullDistribution = (n) => binomial(n, nullRate);
@@ -353,8 +360,15 @@ export function planAcceptanceSampling({
 
     const points = [["AQL", atAql, good], ["LTPD", atLtpd, bad]];
     if (midpoint !== atAql) {
-      const mass = finiteLot ? hypergeometric(n, population, midpoint, good.denominator) : binomial(n, midpoint);
-      const accepted = mass.denominator - upperTail(c + 1, mass);
+      // Sum the shorter tail. At most c defective items means at least n - c sound items.
+      const minDefects = finiteLot ? Math.max(0, n - (population - midpoint)) : 0;
+      const maxDefects = finiteLot ? Math.min(n, midpoint) : n;
+      const countSound = c - minDefects + 1 < maxDefects - c;
+      const mass = finiteLot
+        ? hypergeometric(n, population, countSound ? population - midpoint : midpoint, good.denominator)
+        : binomial(n, countSound ? complement(midpoint) : midpoint);
+      const tail = upperTail(countSound ? n - c : c + 1, mass);
+      const accepted = countSound ? tail : mass.denominator - tail;
       points.splice(1, 0, ["Midpoint", midpoint, { accepted, denominator: mass.denominator }]);
     }
     const oc = points.map(([point, value, { accepted, denominator }]) => {

@@ -75,3 +75,43 @@ test("CSV validation locates a bad probability and writes no partial report", ()
   assert.match(stderr, /CSV line 4, column 5 \(beta\): Consumer risk/);
   assert.equal(stderr.trim().split("\n").length, 1);
 });
+
+test("CSV validation locates a field after a multiline note", () => {
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath, [cli, "acceptance", "--input", "-"], {
+      encoding: "utf8", input: 'Notes,AQL,LTPD,Beta\r\nFirst order,.01,.05,.1\r\n"Vendor note\r\ncontinued",.01,.05,1\r\n',
+    });
+  assert.equal(status, 2);
+  assert.equal(stdout, "");
+  assert.match(stderr, /CSV line 4, column 4 \(beta\): Consumer risk/);
+});
+
+test("a repeated near-cap policy retains each line and the batch exit status", () => {
+  const rows = Array(120).fill("500000,0.010,0.012");
+  rows.push("500000,0.010,0.050");
+  const { status, stdout, stderr, error } = spawnSync(
+    process.execPath, [cli, "acceptance", "--input", "-"], {
+      encoding: "utf8", timeout: 8_000, input: `lot_size,aql,ltpd\n${rows.join("\n")}\n`,
+    });
+  assert.ifError(error);
+  assert.equal(status, 1, stderr);
+  assert.equal(stdout.match(/^CSV line \d+$/gm)?.length, 121);
+  assert.equal(stdout.match(/^No plan up to sample size 5000/gm)?.length, 120);
+  assert.match(stdout, /^CSV line 122\nModel: hypergeometric\nLot size: 500000\nAQL 0\.010, LTPD 0\.050, alpha 0\.05, beta 0\.10\nSample size n: 132$/m);
+});
+
+test("an unreadable CSV names the path and how to correct it", () => {
+  const missing = `${example}.missing`;
+  const result = run("--input", missing);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert.ok(result.stderr.includes(JSON.stringify(missing)));
+  assert.match(result.stderr, /Check that the file exists and is readable/);
+
+  const directory = fileURLToPath(new URL("../examples/", import.meta.url));
+  const directoryResult = run("--input", directory);
+  assert.equal(directoryResult.status, 2);
+  assert.equal(directoryResult.stdout, "");
+  assert.ok(directoryResult.stderr.includes(JSON.stringify(directory)));
+  assert.match(directoryResult.stderr, /Pass the path to a CSV file/);
+});

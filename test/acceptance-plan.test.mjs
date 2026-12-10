@@ -25,6 +25,17 @@ test("acceptance sampling preserves a small exact consumer risk", () => {
   assert.equal(plan.consumerRisk, 1e-12);
 });
 
+test("a zero-defect plan at the search cap preserves its midpoint probability", () => {
+  const { plan } = planAcceptanceSampling({ aql: "0", ltpd: "0.000500000001", beta: "0.08205" });
+
+  assert.equal(plan.sampleSize, 5000);
+  assert.equal(plan.acceptanceNumber, 0);
+  const midpoint = plan.oc.find(({ point }) => point === "Midpoint");
+  assert.equal(midpoint.defectiveFraction, 0.0002500000005);
+  // R: pbinom(0, 5000, 0.0002500000005).
+  assertProbability(midpoint.acceptanceProbability, 0.2864600258052468, "midpoint acceptance");
+});
+
 test("a finite lot with one good item meets the exact risk at the moving support boundary", () => {
   const settings = { populationSize: 5000, aql: "0.9998", ltpd: "1", alpha: "0.05", beta: "0.10" };
 

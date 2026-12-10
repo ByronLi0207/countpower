@@ -53,6 +53,12 @@ function readSettings(argv) {
     process.exit(values.help ? 0 : 2);
   }
   const [model] = positionals;
+  if (positionals.length > 1) fail(`Unexpected argument "${positionals[1]}".`);
+  const otherModelOptions = model === "binomial" ? ["size", "k0", "k1"]
+    : model === "lot" ? ["p0", "p1"] : [];
+  for (const name of otherModelOptions) {
+    if (values[name] !== undefined) fail(`--${name} is not an option for ${model}.`);
+  }
   const common = { alpha: values.alpha, targetPower: values.power };
   if (model === "binomial") {
     const nullValue = required(values, "p0");
@@ -69,8 +75,8 @@ function readSettings(argv) {
   }
   if (model === "lot") {
     const populationSize = Number(required(values, "size"));
-    const nullValue = Number(required(values, "k0"));
-    const alternativeValue = Number(required(values, "k1"));
+    const nullValue = Number(required(values, "k0").trim() || NaN);
+    const alternativeValue = Number(required(values, "k1").trim() || NaN);
     return {
       csv: values.csv,
       settings: {
@@ -82,6 +88,13 @@ function readSettings(argv) {
     };
   }
   return fail(`unknown model "${model}"`);
+}
+
+function formatProbability(value, roundedToEndpoint) {
+  const label = value.toFixed(4);
+  if (label === "0.0000" && (value > 0 || roundedToEndpoint)) return "<0.0001";
+  if (label === "1.0000" && (value < 1 || roundedToEndpoint)) return ">0.9999";
+  return label;
 }
 
 function summary(settings, design) {
@@ -102,7 +115,9 @@ function summary(settings, design) {
   lines.push(row.criticalCount === null
     ? "No count in a sample of this size rejects the null."
     : `Reject the null if the sample has ${row.criticalCount} or ${greater ? "more" : "fewer"} ${unit}.`);
-  lines.push(`Attained alpha ${row.achievedAlpha.toFixed(4)}, power ${row.power.toFixed(4)}`);
+  const alpha = formatProbability(row.achievedAlpha, row.achievedAlphaRoundedToEndpoint);
+  const power = formatProbability(row.power, row.powerRoundedToEndpoint);
+  lines.push(`Attained alpha ${alpha}, power ${power}`);
   return lines.join("\n");
 }
 
@@ -110,13 +125,25 @@ const [command, ...args] = process.argv.slice(2);
 if (command === "acceptance") {
   process.exitCode = runAcceptance(args);
 } else {
-  const { settings, csv } = readSettings(process.argv.slice(2));
-  let design;
+  let settings;
   try {
-    design = analyzeDesign(settings, { includeAlphaComparison: csv });
+    const input = readSettings(process.argv.slice(2));
+    settings = input.settings;
+    const design = analyzeDesign(settings, { includeAlphaComparison: input.csv });
+    if (input.csv) process.stdout.write(serializeDesignCsv(settings, design));
+    else console.log(summary(settings, design));
   } catch (error) {
-    fail(error.message);
+    const lot = settings?.model === "hypergeometric";
+    const option = {
+      nullValue: lot ? "k0" : "p0",
+      alternativeValue: lot ? "k1" : "p1",
+      populationSize: "size",
+      alpha: "alpha",
+      targetPower: "power",
+      maxSampleSize: "max",
+    }[error.field];
+    const message = error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION"
+      ? error.message.split(". ")[0] : error.message;
+    fail(option ? `--${option}: ${message}` : message);
   }
-  if (csv) process.stdout.write(serializeDesignCsv(settings, design));
-  else console.log(summary(settings, design));
 }

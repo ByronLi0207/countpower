@@ -6,59 +6,98 @@ function csvError(line, column, message, header) {
   return new Error(`CSV line ${line}, column ${column}${label}: ${message}`);
 }
 
-function readFields(record, line, headers = []) {
-  // The sticky match starts at the next CSV field and must end before a comma or at the end of the line.
-  const field = /[ \t]*(?:"((?:[^"]|"")*)"[ \t]*|([^",]*))(?=,|$)/y;
+function readRecord(text, cursor, headers = []) {
+  const blank = /[^\S\r\n]*(?:\r\n|[\r\n]|$)/y;
+  blank.lastIndex = cursor.position;
+  while (cursor.position < text.length && blank.test(text)) {
+    cursor.position = blank.lastIndex;
+    ++cursor.line;
+  }
+  if (cursor.position === text.length) return null;
+
+  const line = cursor.line;
+  // Match at the next field. Only quoted fields can span physical lines.
+  const field = /(?:[ \t]*"((?:[^"]|"")*)"[ \t]*|([^",\r\n]*))(?=,|[\r\n]|$)/y;
+  field.lastIndex = cursor.position;
   const fields = [];
   while (true) {
-    const match = field.exec(record);
+    const match = field.exec(text);
     if (!match) {
-      throw csvError(line, fields.length + 1, "Invalid quoting. Close quoted fields on the same line.", headers[fields.length]);
+      throw csvError(cursor.line, fields.length + 1,
+        "Invalid quoting. Quote the whole field and double any quotes inside it.", headers[fields.length]);
     }
-    fields.push((match[1]?.replaceAll('""', '"') ?? match[2]).trim());
-    if (field.lastIndex === record.length) return fields;
-    ++field.lastIndex;
+    const [, quoted, unquoted] = match;
+    fields.push({ value: (quoted?.replaceAll('""', '"') ?? unquoted).trim(), line: cursor.line });
+    cursor.line += quoted?.match(/\r\n|[\r\n]/g)?.length ?? 0;
+    cursor.position = field.lastIndex;
+    if (text[cursor.position] === ",") {
+      ++field.lastIndex;
+      continue;
+    }
+    const endLine = cursor.line;
+    if (cursor.position < text.length) {
+      cursor.position += text.startsWith("\r\n", cursor.position) ? 2 : 1;
+      ++cursor.line;
+    }
+    return { line, endLine, fields };
   }
 }
 
 export function parseAcceptanceCsv(text) {
-  const lines = text.replace(/^\uFEFF/, "").split(/\r\n|\r|\n/);
-  const headerIndex = lines.findIndex((line) => line.trim() !== "");
-  if (headerIndex === -1) throw csvError(1, 1, "Expected a header row.");
+  text = text.replace(/^\uFEFF/, "");
+  const cursor = { position: 0, line: 1 };
+  const headerRecord = readRecord(text, cursor);
+  if (!headerRecord) throw csvError(1, 1, "Expected a header row. Add aql and ltpd column names.");
 
-  const headerLine = headerIndex + 1;
-  const headers = readFields(lines[headerIndex], headerLine).map((value) => value.toLowerCase());
+  const headers = headerRecord.fields.map(({ value }) => value.toLowerCase().replace(/^lot[ \t]+size$/, "lot_size"));
   const headerColumns = new Map();
   for (const [index, header] of headers.entries()) {
-    if (header === "") throw csvError(headerLine, index + 1, "Header is empty.");
-    if (headerColumns.has(header)) throw csvError(headerLine, index + 1, "Duplicate header.", header);
+    const { line } = headerRecord.fields[index];
+    if (header === "") throw csvError(line, index + 1, "Header is empty. Name or remove this column.");
+    if (headerColumns.has(header)) {
+      throw csvError(line, index + 1, "Duplicate header. Keep one column with this name.", header);
+    }
     headerColumns.set(header, index + 1);
   }
 
   const columns = {};
   for (const [header, name] of Object.entries(planFields)) {
     if (headerColumns.has(header)) columns[name] = headerColumns.get(header);
-    else if (requiredHeaders.includes(header)) throw csvError(headerLine, header, "Required header is missing.");
+    else if (requiredHeaders.includes(header)) {
+      throw new Error(`CSV line ${headerRecord.line}: Add the missing required column "${header}".`);
+    }
   }
 
   const records = [];
-  for (let i = headerIndex + 1; i < lines.length; ++i) {
-    if (lines[i].trim() === "") continue;
-    const line = i + 1;
-    const fields = readFields(lines[i], line, headers);
+  for (let row = readRecord(text, cursor, headers); row; row = readRecord(text, cursor, headers)) {
+    const { line, endLine, fields } = row;
     if (fields.length < headers.length) {
-      throw csvError(line, fields.length + 1, "Field is missing.", headers[fields.length]);
+      throw csvError(endLine, fields.length + 1,
+        "Field is missing. Add the cell, leaving it empty if optional.", headers[fields.length]);
     }
     if (fields.length > headers.length) {
-      throw csvError(line, headers.length + 1, "Unexpected field. Quote values that contain commas.");
+      throw csvError(fields[headers.length].line, headers.length + 1,
+        "Unexpected field. Quote values that contain commas or remove the extra field.");
     }
     const settings = {};
+    let fieldLines;
     for (const [name, column] of Object.entries(columns)) {
-      const value = fields[column - 1];
-      if (value !== "" || requiredHeaders.includes(name)) settings[name] = value;
+      const cell = fields[column - 1];
+      if (cell.value !== "") settings[name] = cell.value;
+      else if (requiredHeaders.includes(name)) {
+        throw csvError(cell.line, column, "Enter a decimal fraction from 0 to 1.", name);
+      }
+      if (cell.line !== line) {
+        fieldLines ??= {};
+        fieldLines[name] = cell.line;
+      }
     }
-    records.push({ line, columns, settings });
+    const record = { line, columns, settings };
+    if (fieldLines) record.fieldLines = fieldLines;
+    records.push(record);
   }
-  if (records.length === 0) throw csvError(headerLine + 1, 1, "Expected at least one plan row.");
+  if (records.length === 0) {
+    throw csvError(headerRecord.endLine + 1, 1, "Expected at least one plan row. Add a row with AQL and LTPD values.");
+  }
   return records;
 }

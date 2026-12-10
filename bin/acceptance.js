@@ -23,6 +23,7 @@ Exit status 2 means an input error.
 
 const requiredFields = ["aql", "ltpd"];
 const flags = { populationSize: "size", maxSampleSize: "max" };
+const maxCachedPlans = 1024;
 
 function readRecords(values) {
   if (values.input === undefined) {
@@ -39,7 +40,9 @@ function readRecords(values) {
   try {
     contents = readFileSync(values.input === "-" ? 0 : values.input, "utf8");
   } catch (error) {
-    throw new Error(`Could not read the CSV input (${error.code}).`);
+    if (values.input === "-") throw new Error("Could not read standard input. Pipe in CSV text or pass a file to --input.");
+    const action = error.code === "EISDIR" ? "Pass the path to a CSV file." : "Check that the file exists and is readable.";
+    throw new Error(`Could not read CSV file ${JSON.stringify(values.input)}. ${action}`);
   }
   return parseAcceptanceCsv(contents);
 }
@@ -52,7 +55,8 @@ function solve(record, maxSampleSize) {
     const column = record.columns?.[field];
     if (column !== undefined) {
       const header = field === "populationSize" ? "lot_size" : field;
-      throw new Error(`CSV line ${record.line}, column ${column} (${header}): ${error.message}`);
+      const line = record.fieldLines?.[field] ?? record.line;
+      throw new Error(`CSV line ${line}, column ${column} (${header}): ${error.message}`);
     }
     if (field) throw new Error(`--${flags[field] ?? field}: ${error.message}`);
     throw error;
@@ -106,13 +110,24 @@ export function runAcceptance(args) {
       process.stdout.write(usage);
       return 0;
     }
-    const records = readRecords(values).map((record) => {
-      const { alpha = DEFAULT_ACCEPTANCE_ALPHA, beta = DEFAULT_ACCEPTANCE_BETA } = record.settings;
-      return { ...record, settings: { ...record.settings, alpha, beta } };
+    const cachedPlans = new Map();
+    let infeasible = false;
+    const reports = readRecords(values).map((record) => {
+      const { aql, ltpd, populationSize, alpha = DEFAULT_ACCEPTANCE_ALPHA, beta = DEFAULT_ACCEPTANCE_BETA } = record.settings;
+      const resolved = { ...record, settings: { aql, ltpd, populationSize, alpha, beta } };
+      // Rows can share a policy while retaining separate line numbers in the report.
+      const key = JSON.stringify([aql, ltpd, populationSize, alpha, beta]);
+      let result = cachedPlans.get(key);
+      if (result === undefined) {
+        result = solve(resolved, values.max);
+        if (cachedPlans.size === maxCachedPlans) cachedPlans.delete(cachedPlans.keys().next().value);
+        cachedPlans.set(key, result);
+      }
+      infeasible ||= result.plan === null;
+      return summary(resolved, result);
     });
-    const results = records.map((record) => solve(record, values.max));
-    console.log(results.map((result, i) => summary(records[i], result)).join("\n\n"));
-    return results.some(({ plan }) => plan === null) ? 1 : 0;
+    console.log(reports.join("\n\n"));
+    return infeasible ? 1 : 0;
   } catch (error) {
     console.error(`countpower: ${error.message}`);
     return 2;

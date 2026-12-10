@@ -10,7 +10,7 @@ With exact tests on small counts, power does not rise smoothly with sample size.
 
 ## Command line
 
-Needs Node.js 22 or newer. There are no dependencies to install.
+Needs Node.js 22 or newer. The commands below fetch countpower from GitHub. There are no runtime dependencies.
 
 ```sh
 npx github:ByronLi0207/countpower binomial --p0 0.20 --p1 0.40
@@ -36,7 +36,7 @@ Reject the null if the sample has 8 or more marked items.
 Attained alpha 0.0419, power 0.8120
 ```
 
-The direction of the test follows from whether the value to detect is above or below the null value.
+The direction of the test follows from whether the value to detect is above or below the null value. Enter counts without commas.
 
 | Option | Meaning | Default |
 | --- | --- | --- |
@@ -44,32 +44,6 @@ The direction of the test follows from whether the value to detect is above or b
 | `--power` | target power | 0.80 |
 | `--max` | largest sample size to check | 500, or the lot size if smaller |
 | `--csv` | print one row per sample size instead of the summary | |
-
-## Run the calculator locally
-
-```sh
-git clone https://github.com/ByronLi0207/countpower.git
-cd countpower
-npm start
-```
-
-Then open the address it prints. The page is static, so the `site/` folder can also be served by any web server.
-
-## Use from JavaScript
-
-```js
-import { analyzeDesign } from "./site/power.js";
-
-const design = analyzeDesign({
-  model: "binomial", direction: "greater",
-  nullValue: "0.20", alternativeValue: "0.40",
-  alpha: "0.05", targetPower: "0.80", maxSampleSize: 120,
-});
-console.log(design.firstMeeting);
-// { sampleSize: 35, criticalCount: 12, achievedAlpha: 0.0343..., power: 0.8048..., meetsTarget: true }
-```
-
-`design.rows` holds the same fields for every sample size from 1 to `maxSampleSize`.
 
 ### Acceptance sampling
 
@@ -91,20 +65,60 @@ Midpoint,0.03,0.4384354
 LTPD,0.05,0.099228304
 ```
 
-Use `--size` for a finite lot or `--input file.csv` to read specifications (`aql`, `ltpd`, and optional `lot_size`, `alpha`, and `beta` columns).
-The risk limits default to 0.05 and 0.10, and the search checks up to 5,000 items or the lot size if smaller.
+Use `--size` for a finite lot or `--input file.csv` to read one specification per row.
+The `aql` and `ltpd` columns require decimal fractions such as `0.01`.
+Headers ignore case and surrounding spaces. Extra columns are ignored.
+The optional `lot_size` column also accepts the header `lot size`. Quote counts with commas, such as `"1,200"`.
+A missing or blank lot size selects the binomial model. Missing or blank `alpha` and `beta` use 0.05 and 0.10.
+The search checks up to 5,000 items or the lot size if smaller. Exit status 1 means a plan was infeasible within the search limit. Exit status 2 means an input error.
+
+## Run the calculator locally
+
+```sh
+git clone https://github.com/ByronLi0207/countpower.git
+cd countpower
+npm start -- 0
+```
+
+Open the address it prints. Port 0 selects a free port. Use `npm start` for port 4173.
+The page is static, so any web server can serve the `site/` folder.
+
+To try the receiving inspection CSV from the cloned repository root, run:
+
+```sh
+node bin/countpower.js acceptance --input examples/receiving-inspection.csv
+```
+
+The lot has 1,200 items. The plan samples 128 and accepts at most 3 defective items.
+
+## Use from JavaScript
+
+Save this example as `design.mjs` in the cloned repository root and run `node design.mjs` there.
+
+```js
+import { analyzeDesign } from "./site/power.js";
+
+const design = analyzeDesign({
+  model: "binomial", direction: "greater",
+  nullValue: "0.20", alternativeValue: "0.40",
+  alpha: "0.05", targetPower: "0.80", maxSampleSize: 120,
+});
+console.log(design.firstMeeting);
+```
+
+The first qualifying design uses 35 trials and rejects at 12 or more successes.
+`design.rows` holds one result for every sample size from 1 to `maxSampleSize`.
 
 ## Limits
 
 - One-sided, fixed-sample tests only. No two-sided tests, no sequential or group-sequential designs.
-- Sample sizes up to 500; lots up to 1,000,000 items.
+- The `binomial` and `lot` commands check sample sizes up to 500. Finite lots can contain up to 1,000,000 items.
 - The rejection rule is not randomized, so the attained significance level is usually below the nominal one.
 - For lot acceptance with stated producer and consumer risks, use an acceptance sampling plan instead.
 
 ## Tests
 
-`npm test` checks the engine against values computed independently in base R (`scripts/generate-reference.R`) for both models and both directions. `npm run test:browser` runs the page in Playwright.
+`npm test` checks the engine against values computed independently in base R for both models and both directions.
+For browser tests, run `npm ci`, install the matching Chromium, Firefox, and WebKit binaries using the [Playwright browser setup](https://playwright.dev/docs/browsers), then run `npm run test:browser`.
 
 The calculation is described in [docs/method.md](docs/method.md). MIT license.
-
-Developed with AI coding assistants under the author's direction.

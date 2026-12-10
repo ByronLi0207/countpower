@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 const port = Number(process.argv[2] ?? 4173);
 const project = process.argv[3];
 if (!Number.isInteger(port) || port < 0 || port > 65535) {
-  console.error("Usage: npm run serve -- [port from 0 to 65535, where 0 selects a free port] [project name]");
+  console.error("Usage: npm start -- [port from 0 to 65535, where 0 selects a free port] [project name]");
   process.exit(2);
 }
 if (project !== undefined && !/^[a-z0-9][a-z0-9._-]*$/i.test(project)) {
@@ -52,7 +52,11 @@ const server = createServer(async (request, response) => {
 });
 
 server.on("error", (error) => {
-  console.error(`Unable to start the local server: ${error.message}`);
+  if (error.code === "EADDRINUSE") {
+    console.error(`Port ${port} is already in use. Run npm start -- 0 to select a free port.`);
+  } else {
+    console.error(`Unable to start the local server: ${error.message}`);
+  }
   process.exitCode = 1;
 });
 server.listen(port, "127.0.0.1", () => {

@@ -29,8 +29,38 @@ test("acceptance CSV permits risk and lot_size columns to be omitted", () => {
   }]);
 });
 
+test("acceptance CSV recognizes a spreadsheet lot size header", () => {
+  const [record] = parseAcceptanceCsv('Part, Lot Size ,AQL,LTPD\r\nBolt,"1,200",.01,.05');
+  assert.equal(record.columns.populationSize, 2);
+  assert.equal(record.settings.populationSize, "1,200");
+  assert.throws(() => parseAcceptanceCsv("aql,ltpd,lot_size,Lot Size"), /column 4 \(lot_size\):.*duplicate/i);
+});
+
+test("acceptance CSV handles quoted spreadsheet notes with line breaks", () => {
+  const records = parseAcceptanceCsv([
+    "\uFEFFPart,Notes,lot_size,aql,ltpd",
+    'Bolt,"hold, inspect dock 3',
+    "",
+    'verify label ""A""","1,200",.01,.05',
+    "",
+    'Seal,"release",,.02,.08',
+  ].join("\r\n"));
+  assert.deepEqual(records.map(({ line, settings }) => [line, settings]), [
+    [2, { aql: ".01", ltpd: ".05", populationSize: "1,200" }],
+    [6, { aql: ".02", ltpd: ".08" }],
+  ]);
+  assert.deepEqual(records[0].fieldLines, { aql: 4, ltpd: 4, populationSize: 4 });
+});
+
+test("acceptance CSV locates a required blank cell after a multiline field", () => {
+  assert.throws(
+    () => parseAcceptanceCsv('Notes,aql,ltpd\r\n"dock 3\r\nhold",,.05'),
+    /CSV line 3, column 2 \(aql\):.*enter.*decimal/i,
+  );
+});
+
 test("acceptance CSV identifies missing and ambiguous headers", () => {
-  assert.throws(() => parseAcceptanceCsv("aql,alpha,beta"), /CSV line 1, column ltpd:.*missing/i);
+  assert.throws(() => parseAcceptanceCsv("aql,alpha,beta"), /CSV line 1:.*add.*missing.*"ltpd"/i);
   assert.throws(() => parseAcceptanceCsv("aql,ltpd,alpha,,beta"), /CSV line 1, column 4:.*empty/i);
   assert.throws(() => parseAcceptanceCsv("aql,ltpd,alpha,beta,AQL"), /CSV line 1, column 5 \(aql\):.*duplicate/i);
 });
