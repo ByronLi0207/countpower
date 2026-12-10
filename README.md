@@ -45,6 +45,7 @@ For the file examples and local commands, run
 | Plan several lots from a file | `node bin/countpower.js acceptance --input examples/receiving-lots.csv` | [Batch CSV headers](docs/method.md#plan-several-lots-at-once) |
 | Read lot specifications from standard input | `node bin/countpower.js acceptance --input - < examples/receiving-lots.csv` | [Standard input](docs/method.md#read-lots-from-standard-input) |
 | Export plans to a receiving sheet | `node bin/countpower.js acceptance --input examples/receiving-lots.csv --max 150 --csv` | [Batch CSV export](docs/method.md#export-acceptance-plans-to-a-receiving-sheet) |
+| Write an incoming inspection sheet | `npx github:ByronLi0207/countpower acceptance --input receiving.csv --max 180 --handoff inspection.csv` | [Inspection sheet](docs/method.md#write-an-incoming-inspection-sheet) |
 | Run the calculator on your computer | `npm start -- 0` or `npm start` | [Local calculator](docs/method.md#run-the-calculator-locally) |
 | Call the engine from JavaScript | `node design.mjs` | [Create `design.mjs`](docs/method.md#use-from-javascript) |
 | Plan an inspection with real line-test data | `npx github:ByronLi0207/countpower --input secom-design.json` | [SECOM case](docs/case-secom.md) |

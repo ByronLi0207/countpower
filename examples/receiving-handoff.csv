@@ -1,0 +1,3 @@
+PO Number,Supplier Batch,Inspection Lot,Received Qty (pcs),Receiving Dock,Spec Revision,Part,Receipt Date,AQL,LTPD,Producer Risk,Consumer Risk
+000541,SB-FB-M8-0001,L2611-001,"1,200","Dock A, lane 1",Rev 2,FB-M8,2026-11-01,0.01,0.05,0.05,0.10
+000542,SB-ES-40-0002,L2611-002,800,Dock B,Rev 3,ES-40,11/01/2026,0.005,0.02,0.05,0.10

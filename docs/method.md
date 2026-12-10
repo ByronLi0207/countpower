@@ -276,6 +276,48 @@ Add `--details` to print the inputs and acceptance probabilities to standard err
 
 The CSV uses CRLF line endings.
 
+## Write an incoming inspection sheet
+
+Use `--handoff` to send receiving staff a random sample size and the counts
+for accepting or rejecting each lot. This example uses two synthetic receipts.
+Pass a new `.csv` or `.md` path. Its extension sets the output format.
+
+```sh
+node bin/countpower.js acceptance --input examples/receiving-handoff.csv --max 180 --handoff inspection.csv
+```
+
+```text
+1 lot ready. 1 lot on hold. Sample 128 pcs from ready lots.
+Inspection sheet written to "inspection.csv".
+```
+
+Selected columns from the sheet show what receiving staff can do.
+
+| Inspection Lot | Spec Revision | Status | Random Sample (pcs) | Accept At Most (defective pcs) | Reject At Least (defective pcs) | Minimum Sample (pcs) | Extra Sample Above Cap (pcs) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| L2611-001 | Rev 2 | Ready | 128 | 3 | 4 | 128 | 0 |
+| L2611-002 | Rev 3 | Hold | | | | 296 | 116 |
+
+Give each row an `Inspection Lot`, `Received Qty (pcs)`, `AQL` and `LTPD`.
+`Lot ID`, `Lot Size` and `Lot Size (pcs)` also work. Rates and risk limits are
+decimal fractions, such as `0.05` for 5%. Use `Producer Risk` and `Consumer Risk`
+or the usual `alpha` and `beta` columns. Blank risks use the usual defaults.
+The sheet carries `PO Number`, `Supplier Batch`, `Receiving Dock`, `Spec Revision`,
+`Part` and `Receipt Date` when present. Use `Part Number` or `SKU` for `Part`
+and `Spec Version` for `Spec Revision`. Dates pass through as written, such as
+`2026-11-01` and `11/01/2026`. Header case and extra spaces are ignored.
+
+`--max` is the piece cap for each lot. A lot on hold has no authorized sample
+or decision rule in the sheet. The planner checks for a minimum sample under
+the same risk limits through 5,000 pieces or the lot size, whichever is smaller.
+If it finds a larger plan, the sheet gives the extra pieces the supervisor
+would need to approve. Otherwise it states the search limit in the action.
+The command writes the sheet and exits with status 1 if any lot is on hold.
+
+The last column gives the tool version. The CSV uses UTF-8 with a byte-order mark for
+Excel. To keep leading zeros and date spelling in Excel, import the CSV with
+**From Text/CSV** and set those columns to **Text**. [Excel CSV import guide](https://support.microsoft.com/en-us/excel/import-or-export-text-txt-or-csv-files)
+
 ## Use the calculator in a browser
 
 [Open the calculator](https://byronli0207.github.io/countpower/) to plan a test and plot power by sample size. Download the selected design as one CSV row or download the full search. A larger sample can have lower power when the cutoff changes.

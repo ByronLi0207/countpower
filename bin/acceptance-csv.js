@@ -4,6 +4,15 @@ const headerAliases = new Map([
   ["lot_id", "lot_id"], ["lot_size", "lot_size"],
   ["producer_risk", "alpha"], ["consumer_risk", "beta"],
 ]);
+const handoffAliases = new Map([
+  ["inspection_lot", "lot_id"], ["received_qty_(pcs)", "lot_size"], ["lot_size_(pcs)", "lot_size"],
+  ["part_number", "part"], ["sku", "part"], ["po_number", "po_number"],
+  ["supplier_batch", "supplier_batch"], ["receiving_dock", "receiving_dock"],
+  ["spec_revision", "spec_revision"], ["spec_version", "spec_revision"],
+  ["receipt_date", "receipt_date"], ["receiving_date", "receipt_date"],
+  ["producer_risk_limit", "alpha"], ["consumer_risk_limit", "beta"],
+]);
+const handoffFields = ["po_number", "supplier_batch", "receiving_dock", "spec_revision", "receipt_date"];
 const groupedNumber = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
 
 const csvHeaders = [
@@ -48,9 +57,9 @@ function readRecord(text, cursor, csvError, headers = []) {
   }
 }
 
-export function parseAcceptanceCsv(text, source = "CSV") {
+export function parseAcceptanceCsv(text, source = "CSV", { handoff = false } = {}) {
   function csvError(line, column, message, header) {
-    const label = header === "lot_id" || Object.hasOwn(planFields, header) ? ` (${header})` : "";
+    const label = header && (handoff || header === "lot_id" || Object.hasOwn(planFields, header)) ? ` (${header})` : "";
     return new Error(`${source} line ${line}, column ${column}${label}: ${message}`);
   }
   text = text.replace(/^\uFEFF/, "");
@@ -60,7 +69,8 @@ export function parseAcceptanceCsv(text, source = "CSV") {
 
   const headers = headerRecord.fields.map(({ value }) => {
     const header = value.trim().toLowerCase();
-    return headerAliases.get(header.replace(/[^\S\r\n]+/g, "_")) ?? header;
+    const normalized = header.replace(/[^\S\r\n]+/g, "_");
+    return (handoff ? handoffAliases.get(normalized) : undefined) ?? headerAliases.get(normalized) ?? header;
   });
   const headerColumns = new Map();
   for (const [index, header] of headers.entries()) {
@@ -84,6 +94,11 @@ export function parseAcceptanceCsv(text, source = "CSV") {
 
   const partColumn = headerColumns.get("part");
   const lotIdColumn = headerColumns.get("lot_id");
+  const handoffColumns = handoffFields.map((field) => headerColumns.get(field));
+  if (handoff && (lotIdColumn === undefined || columns.populationSize === undefined)) {
+    const header = lotIdColumn === undefined ? "Inspection Lot" : "Received Qty (pcs)";
+    throw csvError(headerRecord.endLine, headers.length + 1, `Add the missing required column "${header}".`);
+  }
   const records = [];
   for (let row = readRecord(text, cursor, csvError, headers); row; row = readRecord(text, cursor, csvError, headers)) {
     const { line, endLine, fields } = row;
@@ -119,6 +134,15 @@ export function parseAcceptanceCsv(text, source = "CSV") {
     const record = { line, columns, settings };
     if (partColumn !== undefined) record.part = fields[partColumn - 1].value;
     if (lotIdColumn !== undefined) record.lotId = fields[lotIdColumn - 1].value;
+    if (handoff) {
+      for (const [column, value, header, message] of [
+        [lotIdColumn, record.lotId.trim(), "Inspection Lot", "Enter the lot ID."],
+        [columns.populationSize, settings.populationSize, "Received Qty (pcs)", "Enter the lot size in whole pieces."],
+      ]) {
+        if (!value) throw csvError(fields[column - 1].line, column, message, header);
+      }
+      record.handoff = handoffColumns.map((column) => column === undefined ? "" : fields[column - 1].value);
+    }
     if (fieldLines) record.fieldLines = fieldLines;
     records.push(record);
   }
@@ -128,7 +152,7 @@ export function parseAcceptanceCsv(text, source = "CSV") {
   return records;
 }
 
-function escapeCell(value) {
+export function escapeCell(value) {
   const text = String(value ?? "");
   return /[,"\r\n]|^\s|\s$/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }

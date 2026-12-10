@@ -298,6 +298,7 @@ test("runs the binomial preset and displays a lower-tail cutoff", async ({ page 
   await expect(page.locator("#minimum-sample-size")).toHaveText("35");
   await expect(page.locator("#achieved-power")).toHaveText("80.48%");
   await expect(page.locator("#reject-rule")).toContainText("X ≥ 12");
+  await expect(page.locator("#reject-rule")).toContainText("occurrences of the counted event in the sample");
   await expect(page.locator("#result-null")).toHaveText("H₀: p ≤ 0.20");
   await expect(page.locator("#result-alternative")).toHaveText("p = 0.40");
   await expect(page.locator("#hypothesis-note")).toContainText("common success probability");

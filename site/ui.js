@@ -345,7 +345,7 @@ function renderResults() {
   field("reject-rule").textContent = selected.criticalCount === null
     ? "At n = " + selected.sampleSize + ", no outcome can reject H₀ at the specified α."
     : "At n = " + selected.sampleSize + ", reject H₀ when " + rejection
-      + (finite ? ", where X counts marked items in the sample." : ", where X counts successes in the sample.");
+      + (finite ? ", where X counts marked items in the sample." : ", where X counts occurrences of the counted event in the sample.");
   field("result-null").textContent = "H₀: " + parameter + " " + nullComparison + " " + nullValue;
   field("result-alternative").textContent = parameter + " = " + alternativeValue;
   const parameterMeaning = finite

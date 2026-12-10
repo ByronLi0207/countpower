@@ -5,9 +5,11 @@ import {
   DEFAULT_ACCEPTANCE_ALPHA, DEFAULT_ACCEPTANCE_BETA, MAX_ACCEPTANCE_SAMPLE_SIZE, planAcceptanceSampling,
 } from "../site/power.js";
 import { parseAcceptanceCsv, serializeAcceptanceCsv } from "./acceptance-csv.js";
+import { writeAcceptanceHandoff } from "./acceptance-handoff.js";
 
 const usage = `Usage:
   countpower acceptance --input <file.csv> [--max <n>] [--csv] [--details]
+  countpower acceptance --input <file.csv> [--max <n>] --handoff <file.csv|file.md>
   countpower acceptance --aql <p> --ltpd <p> [--alpha <p>] [--beta <p>] [--size <N>] [--max <n>] [--csv] [--details]
 
 CSV headers: required aql and ltpd, optional alpha, beta, and lot_size.
@@ -22,6 +24,8 @@ Use --csv for one result row per plan specification, with optional part and
 lot_id values from the input CSV and the input line number.
 Use --details to show the inputs and acceptance probabilities (on standard
 error when combined with --csv).
+Use --handoff to write a new inspection sheet for finite lots and check held
+lots for a larger plan. Include Inspection Lot and Received Qty (pcs) columns.
 Exit status 1 means at least one plan was infeasible within the search limit.
 Exit status 2 means an input error.
 `;
@@ -66,7 +70,7 @@ function readRecords(values, csvSource) {
     const action = error.code === "EISDIR" ? "Pass the path to a CSV file." : "Check that the file exists and is readable.";
     throw new Error(`Could not read CSV file ${JSON.stringify(values.input)}. ${action}`);
   }
-  return parseAcceptanceCsv(decodeCsv(bytes, csvSource), csvSource);
+  return parseAcceptanceCsv(decodeCsv(bytes, csvSource), csvSource, { handoff: values.handoff !== undefined });
 }
 
 function solve(record, maxSampleSize, csvSource) {
@@ -152,6 +156,7 @@ export function runAcceptance(args) {
       alpha: { type: "string" }, beta: { type: "string" },
       size: { type: "string" }, max: { type: "string" },
       input: { type: "string" }, csv: { type: "boolean" }, details: { type: "boolean" }, help: { type: "boolean" },
+      handoff: { type: "string" },
     } });
     if (values.help) {
       process.stdout.write(usage);
@@ -162,6 +167,11 @@ export function runAcceptance(args) {
       if (token.kind !== "option" || token.value === undefined) continue;
       if (seen.has(token.name)) throw new Error(`Pass --${token.name} only once.`);
       seen.add(token.name);
+    }
+    if (values.handoff !== undefined) {
+      if (values.input === undefined) throw new Error("Use --handoff with --input and a finite-lot CSV.");
+      if (values.csv || values.details) throw new Error("Use --handoff on its own instead of --csv or --details.");
+      if (!/\.(?:csv|md)$/i.test(values.handoff)) throw new Error("Give --handoff a new file path ending in .csv or .md.");
     }
     let csvSource = "CSV";
     if (values.input !== undefined) {
@@ -174,14 +184,21 @@ export function runAcceptance(args) {
       const resolved = { ...record, settings: { aql, ltpd, populationSize, alpha, beta } };
       // Rows can share a policy while retaining separate line numbers in the report.
       const key = JSON.stringify([aql, ltpd, populationSize, alpha, beta]);
-      let result = cachedPlans.get(key);
-      if (result === undefined) {
-        result = solve(resolved, values.max, csvSource);
+      let plans = cachedPlans.get(key);
+      if (plans === undefined) {
+        const result = solve(resolved, values.max, csvSource);
+        const fullLimit = Math.min(result.populationSize ?? MAX_ACCEPTANCE_SAMPLE_SIZE, MAX_ACCEPTANCE_SAMPLE_SIZE);
+        const expanded = values.handoff !== undefined && result.plan === null && result.maxSampleSize < fullLimit
+          ? solve(resolved, undefined, csvSource) : result;
+        plans = { result, expanded };
         if (cachedPlans.size === maxCachedPlans) cachedPlans.delete(cachedPlans.keys().next().value);
-        cachedPlans.set(key, result);
+        cachedPlans.set(key, plans);
       }
-      return { record: resolved, result };
+      return { record: resolved, ...plans };
     });
+    if (values.handoff !== undefined) {
+      return writeAcceptanceHandoff(values.handoff, reports, Number(values.max ?? MAX_ACCEPTANCE_SAMPLE_SIZE));
+    }
     if (values.csv) process.stdout.write(serializeAcceptanceCsv(reports));
     if (!values.csv || values.details) {
       const text = reports.map(({ record, result }) => summary(record, result, values.details)).join("\n\n");
