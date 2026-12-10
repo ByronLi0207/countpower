@@ -17,6 +17,7 @@ const handoffFields = [
   "inspection_instruction", "po_number", "supplier_batch", "receiving_dock", "spec_revision", "receipt_date",
 ];
 const groupedNumber = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
+const decimalNumber = /^\+?(?:\d+(?:\.\d+)?|\.\d+)$/;
 
 const csvHeaders = [
   "status", "part", "lot_id", "input_line", "lot_size", "sample_size", "acceptance_number",
@@ -60,7 +61,7 @@ function readRecord(text, cursor, csvError, headers = []) {
   }
 }
 
-export function parseAcceptanceCsv(text, source = "CSV", { handoff = false } = {}) {
+export function parseAcceptanceCsv(text, source = "CSV", { handoff = false, dockSummary = false } = {}) {
   function csvError(line, column, message, header) {
     const label = header && (handoff || header === "lot_id" || Object.hasOwn(planFields, header)) ? ` (${header})` : "";
     return new Error(`${source} line ${line}, column ${column}${label}: ${message}`);
@@ -73,6 +74,7 @@ export function parseAcceptanceCsv(text, source = "CSV", { handoff = false } = {
   const headers = headerRecord.fields.map(({ value }) => {
     const header = value.trim().toLowerCase();
     const normalized = header.replace(/[^\S\r\n]+/g, "_");
+    if (dockSummary && normalized === "check_(s/pc)") return "check_seconds";
     return (handoff ? handoffAliases.get(normalized) : undefined) ?? headerAliases.get(normalized) ?? header;
   });
   const headerColumns = new Map();
@@ -100,6 +102,12 @@ export function parseAcceptanceCsv(text, source = "CSV", { handoff = false } = {
   const handoffColumns = handoffFields.map((field) => headerColumns.get(field));
   if (handoff && (lotIdColumn === undefined || columns.populationSize === undefined)) {
     const header = lotIdColumn === undefined ? "Inspection Lot" : "Received Qty (pcs)";
+    throw csvError(headerRecord.endLine, headers.length + 1, `Add the missing required column "${header}".`);
+  }
+  const dockColumn = headerColumns.get("receiving_dock");
+  const checkColumn = headerColumns.get("check_seconds");
+  if (dockSummary && (dockColumn === undefined || checkColumn === undefined)) {
+    const header = dockColumn === undefined ? "Receiving Dock" : "Check (s/pc)";
     throw csvError(headerRecord.endLine, headers.length + 1, `Add the missing required column "${header}".`);
   }
   const records = [];
@@ -145,6 +153,22 @@ export function parseAcceptanceCsv(text, source = "CSV", { handoff = false } = {
         if (!value) throw csvError(fields[column - 1].line, column, message, header);
       }
       record.handoff = handoffColumns.map((column) => column === undefined ? "" : fields[column - 1].value);
+    }
+    if (dockSummary) {
+      const dock = fields[dockColumn - 1];
+      if (!dock.value.trim()) throw csvError(dock.line, dockColumn, "Enter the dock name.", "Receiving Dock");
+      const cell = fields[checkColumn - 1];
+      const text = cell.value.trim();
+      if (text.includes(",") && !groupedNumber.test(text)) {
+        throw csvError(cell.line, checkColumn, "Invalid thousands grouping. Use no commas or group digits as in 1,250.", "Check (s/pc)");
+      }
+      const value = text.replaceAll(",", "");
+      const seconds = Number(value);
+      if (!decimalNumber.test(value) || seconds > Number.MAX_SAFE_INTEGER) {
+        throw csvError(cell.line, checkColumn, "Enter a nonnegative number of seconds per piece, such as 28 or 28.5.", "Check (s/pc)");
+      }
+      record.dock = dock.value;
+      record.checkSeconds = seconds;
     }
     if (fieldLines) record.fieldLines = fieldLines;
     records.push(record);

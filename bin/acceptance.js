@@ -5,11 +5,12 @@ import {
   DEFAULT_ACCEPTANCE_ALPHA, DEFAULT_ACCEPTANCE_BETA, MAX_ACCEPTANCE_SAMPLE_SIZE, planAcceptanceSampling,
 } from "../site/power.js";
 import { parseAcceptanceCsv, serializeAcceptanceCsv } from "./acceptance-csv.js";
-import { writeAcceptanceHandoff } from "./acceptance-handoff.js";
+import { writeAcceptanceHandoff, writeDockSummary } from "./acceptance-handoff.js";
 
 const usage = `Usage:
   countpower acceptance --input <file.csv> [--max <n>] [--csv] [--details]
   countpower acceptance --input <file.csv> [--max <n>] --handoff <file.csv|file.md>
+  countpower acceptance --input <file.csv> [--max <n>] --dock-summary <file.csv|file.md>
   countpower acceptance --aql <p> --ltpd <p> [--alpha <p>] [--beta <p>] [--size <N>] [--max <n>] [--csv] [--details]
 
 CSV headers: required aql and ltpd, optional alpha, beta, and lot_size.
@@ -26,6 +27,8 @@ Use --details to show the inputs and acceptance probabilities (on standard
 error when combined with --csv).
 Use --handoff to write a new inspection sheet for finite lots and check held
 lots for a larger plan. Include Inspection Lot and Received Qty (pcs) columns.
+Use --dock-summary for sample pieces, direct check hours, and held lots by dock.
+Include the handoff columns above plus Receiving Dock and Check (s/pc).
 Exit status 1 means at least one plan was infeasible within the search limit.
 Exit status 2 means an input error.
 `;
@@ -70,7 +73,10 @@ function readRecords(values, csvSource) {
     const action = error.code === "EISDIR" ? "Pass the path to a CSV file." : "Check that the file exists and is readable.";
     throw new Error(`Could not read CSV file ${JSON.stringify(values.input)}. ${action}`);
   }
-  return parseAcceptanceCsv(decodeCsv(bytes, csvSource), csvSource, { handoff: values.handoff !== undefined });
+  const dockSummary = values["dock-summary"] !== undefined;
+  return parseAcceptanceCsv(decodeCsv(bytes, csvSource), csvSource, {
+    handoff: values.handoff !== undefined || dockSummary, dockSummary,
+  });
 }
 
 function solve(record, maxSampleSize, csvSource) {
@@ -157,6 +163,7 @@ export function runAcceptance(args) {
       size: { type: "string" }, max: { type: "string" },
       input: { type: "string" }, csv: { type: "boolean" }, details: { type: "boolean" }, help: { type: "boolean" },
       handoff: { type: "string" },
+      "dock-summary": { type: "string" },
     } });
     if (values.help) {
       process.stdout.write(usage);
@@ -168,10 +175,16 @@ export function runAcceptance(args) {
       if (seen.has(token.name)) throw new Error(`Pass --${token.name} only once.`);
       seen.add(token.name);
     }
-    if (values.handoff !== undefined) {
-      if (values.input === undefined) throw new Error("Use --handoff with --input and a finite-lot CSV.");
-      if (values.csv || values.details) throw new Error("Use --handoff on its own instead of --csv or --details.");
-      if (!/\.(?:csv|md)$/i.test(values.handoff)) throw new Error("Give --handoff a new file path ending in .csv or .md.");
+    const dockSummary = values["dock-summary"];
+    if (values.handoff !== undefined && dockSummary !== undefined) {
+      throw new Error("Choose either --handoff or --dock-summary to write one report.");
+    }
+    const reportPath = values.handoff ?? dockSummary;
+    if (reportPath !== undefined) {
+      const flag = dockSummary === undefined ? "--handoff" : "--dock-summary";
+      if (values.input === undefined) throw new Error(`Use ${flag} with --input and a finite-lot CSV.`);
+      if (values.csv || values.details) throw new Error(`Use ${flag} on its own instead of --csv or --details.`);
+      if (!/\.(?:csv|md)$/i.test(reportPath)) throw new Error(`Give ${flag} a new file path ending in .csv or .md.`);
     }
     let csvSource = "CSV";
     if (values.input !== undefined) {
@@ -198,6 +211,9 @@ export function runAcceptance(args) {
     });
     if (values.handoff !== undefined) {
       return writeAcceptanceHandoff(values.handoff, reports, Number(values.max ?? MAX_ACCEPTANCE_SAMPLE_SIZE));
+    }
+    if (dockSummary !== undefined) {
+      return writeDockSummary(dockSummary, reports, Number(values.max ?? MAX_ACCEPTANCE_SAMPLE_SIZE), values.input);
     }
     if (values.csv) process.stdout.write(serializeAcceptanceCsv(reports));
     if (!values.csv || values.details) {

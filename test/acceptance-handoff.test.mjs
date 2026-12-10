@@ -27,6 +27,14 @@ function handoff({ source, sheet }, ...options) {
   return result;
 }
 
+function dockSummary({ source, sheet }, ...options) {
+  const result = spawnSync(process.execPath, [cli, "acceptance", "--input", source, "--dock-summary", sheet, ...options], {
+    encoding: "utf8", env: { ...process.env, LC_ALL: "C", LANG: "C" },
+  });
+  assert.ifError(result.error);
+  return result;
+}
+
 test("the CSV sheet preserves ERP metadata and distinguishes ready and held lots", (t) => {
   const input = [
     "\uFEFF  INSPECTION lot , PO  Number , Supplier Batch ,Receiving Dock,Spec Version,SKU,Receipt Date, received qty (pcs) ,AQL,LTPD,Producer Risk Limit,Consumer Risk Limit, Inspection Instruction ",
@@ -172,4 +180,81 @@ test("handoff requires a batch input and its own CSV or Markdown output path", (
   }
   assert.equal(existsSync(paths.sheet), false);
   assert.equal(existsSync(`${paths.sheet}.txt`), false);
+});
+
+const dockHeader = `${header}, RECEIVING  DOCK , Check (S/PC) `;
+const dockInput = [
+  `\uFEFF${dockHeader}`,
+  `${smallLot},"Dock A, lane 1",600.5`,
+  "",
+  'L-040,40,0,.95,,,"Dock A, lane 1","1,250"',
+  'L-800,800,.005,.02,,,Dock B,34',
+  'L-801,800,.005,.02,,,"Dock A, lane 1",34',
+].join("\r\n");
+
+test("dock CSV totals ready samples and direct hours while counting held lots by dock", (t) => {
+  const paths = files(t, dockInput);
+  const { status, stdout, stderr } = dockSummary(paths, "--max", "3");
+  assert.equal(status, 1, stderr);
+  assert.deepEqual(stdout.trimEnd().split(/\r?\n/), [
+    "2 lots ready. 2 lots on hold. Sample 4 pcs from ready lots.",
+    `Dock summary written to ${JSON.stringify(paths.sheet)}.`,
+  ]);
+
+  // L-008 takes 3 pieces by the hand count above. One draw from L-040
+  // meets both risks: it cannot reject a defect-free lot, and accepts 2/40 at LTPD.
+  // Only these draws contribute to the hours: (3 * 600.5 + 1250) / 3600 = 0.847638...
+  assert.equal(readFileSync(paths.sheet, "utf8"), [
+    "\uFEFFReceiving Dock,Sample (pcs),Direct Check Time (hours),Lots on Hold",
+    '"Dock A, lane 1",4,0.85,1',
+    "Dock B,0,0.00,1",
+    "",
+  ].join("\r\n"));
+});
+
+test("dock Markdown gives run details once above the four-column table", (t) => {
+  const paths = files(t, `${dockHeader}\n${smallLot},Dock | A,12\n`, "md");
+  const { status, stderr } = dockSummary(paths, "--max", "3");
+  assert.equal(status, 0, stderr);
+  const [notes, table] = readFileSync(paths.sheet, "utf8").split("\n| Receiving Dock");
+  assert.match(notes, /1 lot ready\. 0 lots on hold\. Sample 3 pcs from ready lots\./);
+  assert.match(notes, /erp-receipts\.csv/);
+  assert.match(notes, /Tool version `\d+\.\d+\.\d+`/);
+  assert.match(notes, /Sample cap of 3 pcs per lot/);
+  assert.match(table, /^ \| Sample \(pcs\) \| Direct Check Time \(hours\) \| Lots on Hold \|\n/);
+  assert.match(table, /^\| Dock &#124; A \| 3 \| 0\.01 \| 0 \|$/m);
+});
+
+test("bad dock input identifies the file, cell, and correction without writing a report", (t) => {
+  for (const [input, message] of [
+    [`${header},Receiving Dock\n`, /line 1, column 8.*Add.*Check \(s\/pc\)/i],
+    [`${dockHeader}\n${smallLot}, ,10\n`, /line 2, column 7 \(Receiving Dock\).*Enter the dock/i],
+    [`${dockHeader}\n\n${smallLot},Dock A,"12,50"\n`, /line 3, column 8 \(Check \(s\/pc\)\).*1,250/i],
+    [`${dockHeader}\n${smallLot},Dock A,-5\n`, /line 2, column 8 \(Check \(s\/pc\)\).*Enter a nonnegative/i],
+    [`${dockHeader}\n${smallLot},Dock A,\n`, /line 2, column 8 \(Check \(s\/pc\)\).*Enter a nonnegative/i],
+  ]) {
+    const paths = files(t, input);
+    const { status, stdout, stderr } = dockSummary(paths);
+    assert.equal(status, 2);
+    assert.equal(stdout, "");
+    assert.ok(stderr.includes(JSON.stringify(paths.source)));
+    assert.match(stderr, message);
+    assert.equal(existsSync(paths.sheet), false);
+  }
+});
+
+test("dock summary requires a finite-lot input and a single report path", (t) => {
+  const paths = files(t, dockInput);
+  const noInput = spawnSync(process.execPath, [cli, "acceptance", "--dock-summary", paths.sheet], { encoding: "utf8" });
+  for (const [result, message] of [
+    [noInput, /Use --dock-summary with --input/],
+    [dockSummary(paths, "--handoff", paths.sheet), /Choose either --handoff or --dock-summary/],
+    [dockSummary(paths, "--csv"), /instead of --csv or --details/],
+    [dockSummary({ ...paths, sheet: `${paths.sheet}.txt` }), /path ending in \.csv or \.md/],
+  ]) {
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, message);
+  }
+  assert.equal(existsSync(paths.sheet), false);
 });

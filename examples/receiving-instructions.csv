@@ -1,0 +1,5 @@
+Inspection Lot,Inspection Instruction,PO Number,Supplier Batch,Receiving Dock,Part,Spec Revision,Receipt Date,Received Qty (pcs),Check (s/pc),AQL,LTPD,Producer Risk,Consumer Risk
+IQ-2611-001,WI-104 §3: Check threads with an M8 go/no-go gauge,000601,SB-FB-M8-001,Dock A,FB-M8,Rev 2,2026-11-01,600,28,0.01,0.05,0.05,0.10
+IQ-2611-002,"WI-318 §2, Shore A 65–75",000602,SB-ES-40-002,Dock B,ES-40,Rev 3,11/02/2026,800,34.5,0.005,0.02,0.05,0.10
+IQ-2611-003,WI-207 §4: Check bore diameter 8.00–8.10 mm,000603,SB-AS-08-003,Dock A,AS-08,Rev 1,2026-11-03,"1,250",16.5,0.01,0.05,0.05,0.10
+IQ-2611-004,WI-255 §2: Check threads with an M6 go/no-go gauge,000604,SB-LN-M6-004,Dock B,LN-M6,Rev 1,11/04/2026,320,45,0.01,0.05,0.05,0.10

@@ -330,6 +330,53 @@ and tool version and uses UTF-8 with a byte-order mark for Excel. To keep leadin
 zeros and date spelling in Excel, import the CSV with
 **From Text/CSV** and set those columns to **Text**. [Excel CSV import guide](https://support.microsoft.com/en-us/excel/import-or-export-text-txt-or-csv-files)
 
+### Include work instructions
+
+The [receiving example](../examples/receiving-instructions.csv) contains four
+synthetic lots for two docks. Its instructions and identifiers are sample data.
+Use the instruction from the applicable part and spec revision in your export.
+
+```sh
+node bin/countpower.js acceptance --input examples/receiving-instructions.csv --max 180 --handoff inspection-with-instructions.md
+```
+
+```text
+3 lots ready. 1 lot on hold. Sample 348 pcs from ready lots.
+Inspection sheet written to "inspection-with-instructions.md".
+```
+
+The sheet uses a cap of 180 pieces per lot. Sample and defect counts are in pieces.
+The table starts with these rows.
+
+| Inspection Lot | Inspection Instruction | Spec Revision | Status | Random Sample | Accept At Most | Reject At Least | Minimum Sample | Extra Sample Above Cap |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| IQ-2611-001 | WI-104 §3: Check threads with an M8 go/no-go gauge | Rev 2 | Ready | 125 | 3 | 4 |  |  |
+| IQ-2611-002 | WI-318 §2, Shore A 65–75 | Rev 3 | Hold |  |  |  | 296 | 116 |
+
+### Plan work by receiving dock
+
+Add `Receiving Dock` and `Check (s/pc)` to each lot. Check time is the number
+of seconds to inspect one piece. Use a decimal point for fractions. The report
+adds up the sample pieces and check time for ready lots. It counts held lots
+separately and rounds the total time to two decimal places in hours.
+
+```sh
+node bin/countpower.js acceptance --input examples/receiving-instructions.csv --max 180 --dock-summary dock-summary.md
+```
+
+```text
+3 lots ready. 1 lot on hold. Sample 348 pcs from ready lots.
+Dock summary written to "dock-summary.md".
+```
+
+| Receiving Dock | Sample (pcs) | Direct Check Time (hours) | Lots on Hold |
+| --- | --- | --- | --- |
+| Dock A | 253 | 1.56 | 0 |
+| Dock B | 95 | 1.19 | 1 |
+
+Use a new `.csv` path to open the same four columns in Excel. Each run writes
+one report and exits with status 1 if any lot is on hold.
+
 ## Use the calculator in a browser
 
 [Open the calculator](https://byronli0207.github.io/countpower/) to plan a test and plot power by sample size. Download the selected design as one CSV row or download the full search. A larger sample can have lower power when the cutoff changes.
