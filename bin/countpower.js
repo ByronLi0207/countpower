@@ -13,6 +13,7 @@ const usage = `Usage:
   countpower acceptance --help
 
 binomial   independent trials; p0 is the null rate, p1 the rate to detect
+           round calculated rates to at most 12 decimal places
 lot        sampling without replacement from a lot of --size items;
            k0 is the null count in the whole lot, k1 the count to detect
 
@@ -150,7 +151,7 @@ function formatProbability(value, roundedToEndpoint, threshold, belowThreshold) 
 function summary(settings, design) {
   const lot = settings.model === "hypergeometric";
   const greater = settings.direction === "greater";
-  const unit = lot ? "marked items" : "successes";
+  const unit = lot ? "marked items" : "occurrences of the counted event";
   const lines = [];
   const row = design.firstMeeting ?? design.bestPower;
   if (design.firstMeeting) {

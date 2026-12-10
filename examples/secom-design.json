@@ -1,0 +1,9 @@
+{
+  "model": "binomial",
+  "direction": "less",
+  "alpha": "0.05",
+  "targetPower": "0.80",
+  "maxSampleSize": 500,
+  "nullValue": "0.091892",
+  "alternativeValue": "0.028814"
+}

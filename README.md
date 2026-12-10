@@ -18,13 +18,13 @@ npx github:ByronLi0207/countpower binomial --p0 0.20 --p1 0.40
 
 ```text
 Target power met. Sample size: 35.
-Reject the null if the sample has 12 or more successes.
+Reject the null if the sample has 12 or more occurrences of the counted event.
 Binomial model with null boundary p0 = 0.20 and planning alternative p1 = 0.40.
 Power: 0.804825 (target 0.80). Attained significance level: 0.0343574 (limit 0.05).
 Use --csv for results by sample size.
 ```
 
-Sample 35 items and reject the null if 12 or more are successes.
+Sample 35 items and reject the null if 12 or more have the outcome you are counting.
 At a success rate of 0.40, the chance of rejecting is about 80.5%.
 At the null rate of 0.20, the chance of rejecting is about 3.44%.
 
@@ -47,6 +47,7 @@ For the file examples and local commands, run
 | Export plans to a receiving sheet | `node bin/countpower.js acceptance --input examples/receiving-lots.csv --max 150 --csv` | [Batch CSV export](docs/method.md#export-acceptance-plans-to-a-receiving-sheet) |
 | Run the calculator on your computer | `npm start -- 0` or `npm start` | [Local calculator](docs/method.md#run-the-calculator-locally) |
 | Call the engine from JavaScript | `node design.mjs` | [Create `design.mjs`](docs/method.md#use-from-javascript) |
+| Plan an inspection with real line-test data | `npx github:ByronLi0207/countpower --input secom-design.json` | [SECOM case](docs/case-secom.md) |
 
 ## Inputs
 

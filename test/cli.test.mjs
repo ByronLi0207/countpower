@@ -13,11 +13,26 @@ test("binomial design prints the sample size, rejection rule, and model inputs",
   assert.equal(status, 0);
   assert.deepEqual(stdout.split("\n").slice(0, 3), [
     "Target power met. Sample size: 35.",
-    "Reject the null if the sample has 12 or more successes.",
+    "Reject the null if the sample has 12 or more occurrences of the counted event.",
     "Binomial model with null boundary p0 = 0.20 and planning alternative p1 = 0.40.",
   ]);
   assert.match(stdout, /Power: 0\.804825 \(target 0\.80\)\. Attained significance level: 0\.0343574 \(limit 0\.05\)\./);
   assert.match(stdout, /Use --csv for results by sample size/);
+});
+
+test("SECOM failure-rate design names the counted event in the cutoff", () => {
+  const input = fileURLToPath(new URL("../examples/secom-design.json", import.meta.url));
+  const { status, stdout, stderr } = run("--input", input);
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /Target power met\. Sample size: 97\./);
+  assert.match(stdout, /Reject the null if the sample has 4 or fewer occurrences of the counted event\./);
+});
+
+test("binomial input errors give a rounding step for computed rates", () => {
+  const { status, stderr } = run("binomial", "--p0", "0.0918918918918919", "--p1", "0.0288135593220339");
+  assert.equal(status, 2);
+  assert.match(stderr, /--p0: Null probability must be .*at most 12 decimal places/);
+  assert.match(stderr, /round calculated rates to at most 12 decimal places/);
 });
 
 test("lot design prints the lower-tail rule and model inputs", () => {
