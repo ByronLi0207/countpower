@@ -122,3 +122,5 @@ The first qualifying design uses 35 trials and rejects at 12 or more successes.
 For browser tests, run `npm ci`, install the matching Chromium, Firefox, and WebKit binaries using the [Playwright browser setup](https://playwright.dev/docs/browsers), then run `npm run test:browser`.
 
 The calculation is described in [docs/method.md](docs/method.md). MIT license.
+
+Developed with AI coding assistants under the author's direction.
