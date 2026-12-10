@@ -16,7 +16,7 @@
     <div class="shell header-content">
       <a class="wordmark" href="./" aria-label="CountPower home">Count<span>Power</span></a>
       <nav aria-label="Page navigation">
-        <a href="#audit">Results audit</a>
+        <a href="#audit">Results by sample size</a>
         <a href="#method">Method</a>
       </nav>
     </div>
@@ -26,6 +26,7 @@
     <div class="intro">
       <h1>Plan an exact count test</h1>
       <p>Plan a fixed-sample, one-sided test with up to 500 draws. Find the smallest sample size within your configured search that reaches your target power and see its rejection rule.</p>
+      <p>For a plan to accept or reject an incoming lot at two agreed defect rates, use the <a href="https://github.com/ByronLi0207/countpower#acceptance-sampling">acceptance sampling command</a>.</p>
     </div>
 
     <div class="workspace">
@@ -72,8 +73,7 @@
                 <input type="text" inputmode="numeric" id="alternative-count" autocomplete="off" aria-describedby="whole-lot-hint" required>
               </label>
             </div>
-            <p class="hint" id="whole-lot-hint">The inspection example uses defective-item counts for the whole lot. K₁ is the count used to calculate power.</p>
-            <p class="hint">Follow your formal lot-release procedure.</p>
+            <p class="hint" id="whole-lot-hint">Enter whole-lot counts of marked items, such as defective items. K₁ is the count used to calculate power.</p>
           </div>
 
           <div class="model-fields" id="binomial-fields" hidden>
@@ -119,6 +119,10 @@
         <div class="panel-heading">
           <h2 id="results-heading">Design results</h2>
           <span class="result-model" id="result-model">Finite population</span>
+          <div class="panel-actions">
+            <button type="button" class="outline-button" id="download-csv" disabled>Download design CSV</button>
+            <button type="button" class="outline-button" id="save-design" disabled>Save design JSON</button>
+          </div>
         </div>
         <p class="result-placeholder" id="startup-status" role="status">Starting the calculator. Enable JavaScript and reload if this message stays visible.</p>
         <p class="result-placeholder" id="result-placeholder" role="status" hidden></p>
@@ -145,7 +149,7 @@
 
           <div class="decision">
             <p id="reject-rule"></p>
-            <button class="quiet-button" id="show-audit-row" type="button" hidden>View in audit</button>
+            <button class="quiet-button" id="show-audit-row" type="button" hidden>View in table</button>
           </div>
           <div class="decision-notes">
             <dl class="hypotheses">
@@ -160,7 +164,6 @@
             </dl>
             <p class="hint" id="hypothesis-note"></p>
             <p class="hint" id="fixed-sample-note">Choose the sample size before observing outcomes and apply its cutoff once. Checking cutoffs repeatedly as data accumulate can inflate the false-alert rate.</p>
-            <p class="hint" id="inspection-context" hidden>In the inspection example, attained α is the probability of falsely flagging the lot at K₀. Power is the probability of flagging a lot with K₁ defective items.</p>
           </div>
           <div class="chart-block">
             <div class="chart-heading">
@@ -171,7 +174,7 @@
               </div>
             </div>
             <div id="power-chart" class="power-chart"></div>
-            <p class="hint chart-note" id="chart-note">Rounding can make the lines appear to meet. The marker and audit show the exact target decision. Power can drop when the integer rejection cutoff changes.</p>
+            <p class="hint chart-note" id="chart-note">Rounding can make the lines appear to meet. The marker and table show whether the target was met. Power can drop when the integer rejection cutoff changes.</p>
           </div>
         </div>
         <p class="visually-hidden" id="result-status" role="status"></p>
@@ -181,13 +184,10 @@
     <section class="panel audit" id="audit" aria-labelledby="audit-heading">
       <div class="panel-heading">
         <div>
-          <h2 id="audit-heading">Sample-size audit</h2>
+          <h2 id="audit-heading">Results by sample size</h2>
           <p class="hint" id="audit-caption">Each row shows the rejection cutoff, attained α, and power.</p>
         </div>
-        <div class="panel-actions">
-          <button type="button" class="outline-button" id="download-csv" disabled>Download CSV</button>
-          <button type="button" class="outline-button" id="save-design" disabled>Save design JSON</button>
-        </div>
+        <button type="button" class="outline-button" id="download-results-csv" disabled>Download results CSV</button>
       </div>
       <p class="stale-note" id="audit-stale-note" hidden>Inputs changed. Calculate the design to update these results.</p>
       <form class="audit-jump-form" id="audit-jump-form" novalidate hidden>
@@ -227,7 +227,7 @@
       <dl>
         <div>
           <dt>Sampling assumptions</dt>
-          <dd>Binomial draws are independent with one success probability. Finite-population draws are a simple random sample without replacement from a lot with a fixed success count. A full-lot census is available for lots up to 500 items.</dd>
+          <dd>Binomial draws are independent with one success probability. Finite-population draws are a simple random sample without replacement from a lot with a fixed number of marked items. A full-lot census is available for lots up to 500 items.</dd>
         </div>
         <div>
           <dt>Exact rejection rule</dt>

@@ -11,27 +11,57 @@ const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding:
 test("binomial design prints the sample size and rejection rule", () => {
   const { status, stdout } = run("binomial", "--p0", "0.20", "--p1", "0.40");
   assert.equal(status, 0);
-  assert.match(stdout, /^Sample size: 35$/m);
+  assert.match(stdout, /^Target power met\. Sample size: 35\./);
   assert.match(stdout, /12 or more successes/);
-  assert.match(stdout, /Attained alpha 0\.0344, power 0\.8048/);
+  assert.match(stdout, /Power: 0\.804825 \(target 0\.80\)\. Attained significance level: 0\.0343574 \(limit 0\.05\)\./);
+  assert.match(stdout, /Use --csv for results by sample size/);
 });
 
 test("lot design infers a lower-tail test when the alternative is below the null", () => {
   const { status, stdout } = run("lot", "--size", "60", "--k0", "18", "--k1", "8", "--max", "45");
   assert.equal(status, 0);
-  assert.match(stdout, /^Sample size: 25$/m);
+  assert.match(stdout, /^Target power met\. Sample size: 25\./);
   assert.match(stdout, /4 or fewer marked items/);
 });
 
-test("an unreachable target reports the best available sample size", () => {
-  const { status, stdout } = run("binomial", "--p0", "0.05", "--p1", "0.06", "--max", "50");
-  assert.equal(status, 0);
-  assert.match(stdout, /No sample size up to 50 reaches the target power/);
+test("unreachable targets exit with status 1 in text and CSV modes", () => {
+  for (const [args, max] of [
+    [["binomial", "--p0", "0.01", "--p1", "0.02"], 500],
+    [["lot", "--size", "120", "--k0", "12", "--k1", "24", "--max", "1"], 1],
+  ]) {
+    const summary = run(...args);
+    assert.equal(summary.status, 1);
+    assert.equal(summary.stderr, "");
+    assert.ok(summary.stdout.startsWith(`No sample size up to ${max} reaches the target power.`));
+    assert.match(summary.stdout, /Best candidate: sample size \d+/);
+
+    const csv = run(...args, "--csv");
+    assert.equal(csv.status, 1);
+    assert.equal(csv.stderr, "");
+    const [header, ...rows] = csv.stdout.trimEnd().split("\r\n").map((line) => line.split(","));
+    const selected = rows.filter((row) => row[header.indexOf("selected_design")] === "true");
+    assert.equal(rows.length, max);
+    assert.equal(selected.length, 1);
+    assert.equal(selected[0][header.indexOf("meets_target")], "false");
+  }
 });
 
-test("csv output has one row per sample size", () => {
-  const { stdout } = run("lot", "--size", "120", "--k0", "12", "--k1", "24", "--csv");
-  assert.equal(stdout.trim().split("\r\n").length, 121);
+test("the summary keeps below-target power and below-limit alpha visible near a threshold", () => {
+  const { status, stdout } = run("binomial", "--p0", "0.049999999999", "--p1", "0.799999999999", "--max", "2");
+  assert.equal(status, 1);
+  assert.match(stdout, /Power: 0\.799999999999 \(target 0\.80\)/);
+  assert.match(stdout, /Attained significance level: 0\.049999999999 \(limit 0\.05\)/);
+
+  const equalAlpha = run("binomial", "--p0", "0.123456789123", "--p1", "0.9",
+    "--alpha", "0.123456789123", "--max", "1");
+  assert.equal(equalAlpha.status, 0);
+  assert.match(equalAlpha.stdout, /Attained significance level: 0\.123456789123 \(limit 0\.123456789123\)/);
+});
+
+test("the design search reports the supported limit when the budget exceeds it", () => {
+  const { status, stderr } = run("binomial", "--p0", "0.01", "--p1", "0.02", "--max", "1000");
+  assert.equal(status, 2);
+  assert.match(stderr, /--max: Maximum sample size must be an integer from 1 to 500\./);
 });
 
 test("bad input exits with status 2 and a usage message", () => {
@@ -91,17 +121,21 @@ test("a misspelled option or missing value gets usage without a Node stack trace
 test("exact and rounded probability endpoints are distinguishable in the summary", () => {
   const exact = run("binomial", "--p0", "0", "--p1", "1", "--max", "1");
   assert.equal(exact.status, 0);
-  assert.match(exact.stdout, /Attained alpha 0\.0000, power 1\.0000/);
+  assert.match(exact.stdout, /Power: 1 .*Attained significance level: 0 /);
 
   const tiny = run("binomial", "--p0", "0.000000000001", "--p1", "0.000000000002", "--max", "1");
-  assert.equal(tiny.status, 0);
-  assert.match(tiny.stdout, /Attained alpha <0\.0001, power <0\.0001/);
+  assert.equal(tiny.status, 1);
+  assert.match(tiny.stdout, /Power: 2e-12 .*Attained significance level: 1e-12 /);
 
   const nearOne = run("binomial", "--p0", "0", "--p1", "0.999999999999",
     "--power", "1", "--max", "2");
-  assert.equal(nearOne.status, 0);
+  assert.equal(nearOne.status, 1);
   assert.match(nearOne.stdout, /No sample size up to 2 reaches the target power/);
-  assert.match(nearOne.stdout, /Attained alpha 0\.0000, power >0\.9999/);
+  assert.match(nearOne.stdout, /Power: just below 1 .*Attained significance level: 0 /);
+
+  const nearOneAboveTarget = run("binomial", "--p0", "0", "--p1", "0.99999999", "--max", "1");
+  assert.equal(nearOneAboveTarget.status, 0);
+  assert.match(nearOneAboveTarget.stdout, /Power: 0\.99999999 \(target 0\.80\)/);
 });
 
 test("the local calculator gives a working command when the port is taken", async (t) => {

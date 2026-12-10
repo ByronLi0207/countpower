@@ -1,12 +1,15 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { serializeDesignCsv } from "../site/design-csv.js";
+import { parseDesignSettings } from "../site/design-settings.js";
 import { analyzeDesign, MAX_SAMPLE_SIZE } from "../site/power.js";
 import { runAcceptance } from "./acceptance.js";
 
 const usage = `Usage:
   countpower binomial --p0 0.20 --p1 0.40 [options]
   countpower lot --size 120 --k0 12 --k1 24 [options]
+  countpower --input <settings.json> [--csv]
   countpower acceptance --help
 
 binomial   independent trials; p0 is the null rate, p1 the rate to detect
@@ -19,9 +22,12 @@ detect is above or below the null value.
 Options:
   --alpha <a>   significance level (default 0.05)
   --power <b>   target power (default 0.80)
-  --max <n>     largest sample size to check (default ${MAX_SAMPLE_SIZE}, or the lot size if smaller)
+  --max <n>     largest sample size to check (up to ${MAX_SAMPLE_SIZE}, or the lot size if smaller)
+  --input       read a saved design JSON instead of entering test parameters
   --csv         print one row per sample size as CSV
   --help        show this message
+
+Exit status 1 means the target power was not reached. Exit status 2 means an input error.
 `;
 
 function fail(message) {
@@ -34,6 +40,30 @@ function required(values, name) {
   return values[name];
 }
 
+function readSavedSettings(path) {
+  let source;
+  try {
+    source = readFileSync(path, "utf8");
+  } catch (error) {
+    switch (error.code) {
+      case "ENOENT":
+        return fail("Settings file not found (ENOENT). Check the path.");
+      case "EACCES":
+      case "EPERM":
+        return fail(`Permission denied while reading the settings file (${error.code}).`);
+      case "EISDIR":
+        return fail("The settings path points to a directory (EISDIR). Supply a JSON file.");
+      default:
+        return fail("Could not read the settings file. Check that it is a readable file.");
+    }
+  }
+  try {
+    return parseDesignSettings(source);
+  } catch (error) {
+    return fail(error instanceof SyntaxError ? "Invalid JSON in the settings file." : error.message);
+  }
+}
+
 function readSettings(argv) {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -41,17 +71,27 @@ function readSettings(argv) {
     options: {
       p0: { type: "string" }, p1: { type: "string" },
       size: { type: "string" }, k0: { type: "string" }, k1: { type: "string" },
-      alpha: { type: "string", default: "0.05" },
-      power: { type: "string", default: "0.80" },
+      alpha: { type: "string" },
+      power: { type: "string" },
       max: { type: "string" },
+      input: { type: "string", multiple: true },
       csv: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
   });
-  if (values.help || positionals.length === 0) {
+  if (values.help) {
     console.log(usage);
-    process.exit(values.help ? 0 : 2);
+    process.exit(0);
   }
+  if (values.input !== undefined) {
+    if (values.input.length !== 1) fail("Pass exactly one settings file to --input.");
+    const testOptions = ["p0", "p1", "size", "k0", "k1", "alpha", "power", "max"];
+    if (positionals.length || testOptions.some((option) => values[option] !== undefined)) {
+      fail("Use --input with a saved design JSON or enter a model and test parameters.");
+    }
+    return { csv: values.csv, settings: readSavedSettings(values.input[0]) };
+  }
+  if (positionals.length === 0) fail("Choose binomial or lot, or pass a saved JSON file to --input.");
   const [model] = positionals;
   if (positionals.length > 1) fail(`Unexpected argument "${positionals[1]}".`);
   const otherModelOptions = model === "binomial" ? ["size", "k0", "k1"]
@@ -59,7 +99,7 @@ function readSettings(argv) {
   for (const name of otherModelOptions) {
     if (values[name] !== undefined) fail(`--${name} is not an option for ${model}.`);
   }
-  const common = { alpha: values.alpha, targetPower: values.power };
+  const common = { alpha: values.alpha ?? "0.05", targetPower: values.power ?? "0.80" };
   if (model === "binomial") {
     const nullValue = required(values, "p0");
     const alternativeValue = required(values, "p1");
@@ -90,34 +130,38 @@ function readSettings(argv) {
   return fail(`unknown model "${model}"`);
 }
 
-function formatProbability(value, roundedToEndpoint) {
-  const label = value.toFixed(4);
-  if (label === "0.0000" && (value > 0 || roundedToEndpoint)) return "<0.0001";
-  if (label === "1.0000" && (value < 1 || roundedToEndpoint)) return ">0.9999";
-  return label;
+function formatProbability(value, roundedToEndpoint, threshold, belowThreshold) {
+  if (roundedToEndpoint) return value === 0 ? "positive, too small to display" : "just below 1";
+  const limit = Number(threshold);
+  // The exact comparison can differ even when the binary64 values coincide.
+  if (belowThreshold && value >= limit) return `just below ${limit}`;
+  const rounded = Number(value.toPrecision(6));
+  if (rounded === 1 && value < 1) return String(value);
+  return String((rounded < limit) === belowThreshold ? rounded : value);
 }
 
 function summary(settings, design) {
   const lot = settings.model === "hypergeometric";
   const greater = settings.direction === "greater";
   const unit = lot ? "marked items" : "successes";
-  const hypothesis = lot
-    ? `Lot of ${settings.populationSize}: null ${greater ? "at most" : "at least"} ${settings.nullValue} marked items, detect ${settings.alternativeValue}`
-    : `Binomial: null rate ${greater ? "at most" : "at least"} ${settings.nullValue}, detect ${settings.alternativeValue}`;
-  const lines = [`${hypothesis} (alpha ${settings.alpha}, target power ${settings.targetPower})`];
+  const lines = [];
   const row = design.firstMeeting ?? design.bestPower;
   if (design.firstMeeting) {
-    lines.push(`Sample size: ${row.sampleSize}`);
+    lines.push(`Target power met. Sample size: ${row.sampleSize}.`);
   } else {
     lines.push(`No sample size up to ${settings.maxSampleSize} reaches the target power.`);
-    lines.push(`Highest power is at sample size ${row.sampleSize}.`);
+    lines.push(`Best candidate: sample size ${row.sampleSize}.`);
   }
   lines.push(row.criticalCount === null
     ? "No count in a sample of this size rejects the null."
     : `Reject the null if the sample has ${row.criticalCount} or ${greater ? "more" : "fewer"} ${unit}.`);
-  const alpha = formatProbability(row.achievedAlpha, row.achievedAlphaRoundedToEndpoint);
-  const power = formatProbability(row.power, row.powerRoundedToEndpoint);
-  lines.push(`Attained alpha ${alpha}, power ${power}`);
+  const alphaLimit = String(settings.alpha).trim();
+  const alpha = row.achievedAlphaBelowNominal
+    ? formatProbability(row.achievedAlpha, row.achievedAlphaRoundedToEndpoint, alphaLimit, true)
+    : alphaLimit;
+  const power = formatProbability(row.power, row.powerRoundedToEndpoint, settings.targetPower, !row.meetsTarget);
+  lines.push(`Power: ${power} (target ${settings.targetPower}). Attained significance level: ${alpha} (limit ${alphaLimit}).`);
+  lines.push("Use --csv for results by sample size.");
   return lines.join("\n");
 }
 
@@ -129,9 +173,10 @@ if (command === "acceptance") {
   try {
     const input = readSettings(process.argv.slice(2));
     settings = input.settings;
-    const design = analyzeDesign(settings, { includeAlphaComparison: input.csv });
+    const design = analyzeDesign(settings, { includeAlphaComparison: true });
     if (input.csv) process.stdout.write(serializeDesignCsv(settings, design));
     else console.log(summary(settings, design));
+    process.exitCode = design.firstMeeting ? 0 : 1;
   } catch (error) {
     const lot = settings?.model === "hypergeometric";
     const option = {

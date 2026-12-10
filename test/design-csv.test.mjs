@@ -5,30 +5,44 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { serializeDesignCsv } from "../site/design-csv.js";
+import { serializeDesignCsv, serializeSelectedDesignCsv } from "../site/design-csv.js";
 import { analyzeDesign } from "../site/power.js";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-const runCustomDesign = (...args) => spawnSync(process.execPath, ["examples/custom-design.js", ...args], {
+const runCli = (...args) => spawnSync(process.execPath, ["bin/countpower.js", ...args], {
   cwd: repo, encoding: "utf8",
 });
+const replay = (path) => runCli("--input", path, "--csv");
 
-test("the dependency-free CLI reproduces the versioned inspection CSV", () => {
-  const output = execFileSync(process.execPath, ["examples/finite-lot.js", "--csv"], {
-    cwd: repo,
+test("the inspection CSV records the search, first match and power drop", () => {
+  const output = execFileSync(process.execPath, [
+    "bin/countpower.js", "lot", "--size", "120", "--k0", "12", "--k1", "24", "--csv",
+  ], {
+    cwd: repo, encoding: "utf8",
   });
-  assert.deepEqual(output, readFileSync(new URL("../docs/inspection-example.csv", import.meta.url)));
-  const [header, ...rows] = output.toString("utf8").trimEnd().split("\r\n").map((line) => line.split(","));
-  const selected = rows.find((row) => row[header.indexOf("selected_design")] === "true");
-  const { version } = JSON.parse(read("../package.json"));
+  const [header, ...rows] = output.trimEnd().split("\r\n").map((line) => line.split(","));
 
+  assert.deepEqual(header, [
+    "model", "direction", "population_size", "null_value", "alternative_value", "nominal_alpha",
+    "target_power", "max_sample_size", "sample_size", "critical_count", "comparison",
+    "attained_alpha", "power", "meets_target", "first_meeting", "attained_alpha_rounded_endpoint",
+    "power_rounded_endpoint", "selected_design", "engine_version", "csv_schema_version",
+    "attained_alpha_comparison",
+  ]);
   assert.equal(rows.length, 120);
-  assert.equal(selected[header.indexOf("sample_size")], "47");
-  assert.equal(selected[header.indexOf("critical_count")], "8");
-  assert.equal(selected[header.indexOf("engine_version")], version);
-  assert.equal(selected[header.indexOf("csv_schema_version")], "1");
-  assert.equal(selected[header.indexOf("attained_alpha_comparison")], "below");
+  assert.ok(rows.every((row) => row.length === header.length));
+  assert.deepEqual(rows.map((row) => Number(row[8])), Array.from({ length: 120 }, (_, index) => index + 1));
+  const { version } = JSON.parse(read("../package.json"));
+  assert.deepEqual(rows[46], [
+    "hypergeometric", "greater", "120", "12", "24", "0.05", "0.80", "120", "47", "8", ">=",
+    "0.041919173501238825", "0.8120321153151056", "true", "true", "false", "false", "true",
+    version, "1", "below",
+  ]);
+  assert.deepEqual(rows.filter((row) => row[14] === "true" || row[17] === "true"), [rows[46]]);
+  assert.ok(rows.slice(0, 46).every((row) => row[13] === "false"));
+  assert.deepEqual(rows[47].slice(8, 14), ["48", "8", ">=", "0.04805623194253705", "0.8358433528881785", "true"]);
+  assert.deepEqual(rows[48].slice(8, 14), ["49", "9", ">=", "0.01327956744184709", "0.724724244213838", "false"]);
 });
 
 test("the CSV records exact alpha equality and requires comparison metadata", () => {
@@ -42,6 +56,21 @@ test("the CSV records exact alpha equality and requires comparison metadata", ()
 
   assert.equal(row[header.indexOf("attained_alpha_comparison")], "equal");
   assert.throws(() => serializeDesignCsv(settings, analyzeDesign(settings)), /exact attained-alpha comparison/);
+});
+
+test("the selected design CSV keeps the exact verdict for a best candidate below target", () => {
+  const settings = {
+    model: "binomial", direction: "greater", nullValue: "0.049999999999", alternativeValue: "0.799999999999",
+    alpha: "0.05", targetPower: "0.80", maxSampleSize: 2,
+  };
+  const design = analyzeDesign(settings, { includeAlphaComparison: true });
+
+  assert.equal(serializeSelectedDesignCsv(settings, design), [
+    "model,direction,population_size,null_value,alternative_value,nominal_alpha,target_power,max_sample_size,"
+      + "sample_size,critical_count,comparison,attained_alpha,power,meets_target,attained_alpha_comparison",
+    "binomial,greater,,0.049999999999,0.799999999999,0.05,0.80,2,1,1,>=,0.049999999999,0.799999999999,false,below",
+    "",
+  ].join("\r\n"));
 });
 
 test("the CSV canonicalizes validated integers and preserves decimal precision", () => {
@@ -74,13 +103,10 @@ test("the CSV leaves the binomial population size empty", () => {
   );
 });
 
-test("the custom CLI replays the saved lower-count example as versioned CSV", () => {
-  const { status, stdout, stderr } = runCustomDesign("examples/custom-design.json");
+test("the CLI replays the saved lower-count example as versioned CSV", () => {
+  const { status, stdout, stderr } = replay("examples/custom-design.json");
   assert.equal(status, 0, stderr);
   assert.equal(stderr, "");
-
-  const settings = JSON.parse(read("../examples/custom-design.json"));
-  assert.equal(stdout, serializeDesignCsv(settings, analyzeDesign(settings, { includeAlphaComparison: true })));
 
   const [header, ...rows] = stdout.trimEnd().split("\r\n").map((line) => line.split(","));
   const selected = rows.find((row) => row[header.indexOf("selected_design")] === "true");
@@ -91,8 +117,8 @@ test("the custom CLI replays the saved lower-count example as versioned CSV", ()
   assert.equal(selected[header.indexOf("first_meeting")], "true");
 });
 
-test("the custom CLI replays the saved binomial response example", () => {
-  const { status, stdout, stderr } = runCustomDesign("examples/custom-binomial.json");
+test("the CLI replays the saved binomial response example", () => {
+  const { status, stdout, stderr } = replay("examples/custom-binomial.json");
   assert.equal(status, 0, stderr);
   const [header, ...rows] = stdout.trimEnd().split("\r\n").map((line) => line.split(","));
   const selected = rows.find((row) => row[header.indexOf("selected_design")] === "true");
@@ -105,40 +131,42 @@ test("the custom CLI replays the saved binomial response example", () => {
   assert.equal(selected[header.indexOf("first_meeting")], "true");
 });
 
-test("the custom CLI replays a file with a UTF-8 byte-order mark", (t) => {
+test("the CLI replays a file with a UTF-8 byte-order mark", (t) => {
   const temp = mkdtempSync(join(tmpdir(), "countpower-custom-design-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const settingsFile = join(temp, "bom-design.json");
   writeFileSync(settingsFile, "\uFEFF" + read("../examples/custom-design.json"), "utf8");
 
-  const { status, stdout, stderr } = runCustomDesign(settingsFile);
+  const { status, stdout, stderr } = replay(settingsFile);
   assert.equal(status, 0, stderr);
   assert.equal(stderr, "");
-  assert.equal(stdout, runCustomDesign("examples/custom-design.json").stdout);
+  assert.equal(stdout, replay("examples/custom-design.json").stdout);
 });
 
-test("the custom CLI requires exactly one settings file", () => {
-  for (const args of [[], ["first.json", "second.json"]]) {
-    const { status, stdout, stderr } = runCustomDesign(...args);
+test("saved-design replay rejects a missing path or mixed design arguments", () => {
+  for (const args of [["--input"], ["--input", "settings.json", "lot"], ["--input", "settings.json", "--alpha", "0.05"]]) {
+    const { status, stdout, stderr } = runCli(...args);
     assert.equal(status, 2);
     assert.equal(stdout, "");
-    assert.match(stderr, /Usage: node examples\/custom-design\.js <settings\.json>/);
+    assert.match(stderr, /--input/);
   }
 });
 
-test("the custom CLI does not include filenames or source excerpts in JSON syntax errors", (t) => {
+test("the CLI does not include filenames or source excerpts in JSON syntax errors", (t) => {
   const temp = mkdtempSync(join(tmpdir(), "countpower-custom-design-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const settingsFile = join(temp, "malformed-input.json");
   writeFileSync(settingsFile, "synthetic design excerpt", "utf8");
 
-  const { status, stdout, stderr } = runCustomDesign(settingsFile);
-  assert.equal(status, 1);
+  const { status, stdout, stderr } = replay(settingsFile);
+  assert.equal(status, 2);
   assert.equal(stdout, "");
-  assert.equal(stderr, "Invalid JSON in the settings file.\n");
+  assert.match(stderr, /Invalid JSON in the settings file/);
+  assert.ok(!stderr.includes(settingsFile));
+  assert.ok(!stderr.includes("synthetic design excerpt"));
 });
 
-test("the custom CLI identifies file-read failures without exposing file paths", (t) => {
+test("the CLI identifies file-read failures without exposing file paths", (t) => {
   const temp = mkdtempSync(join(tmpdir(), "countpower-custom-design-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const pathErrors = [
@@ -152,14 +180,15 @@ test("the custom CLI identifies file-read failures without exposing file paths",
     pathErrors.push([deniedPath, "Permission denied while reading the settings file (EACCES)."]);
   }
   for (const [path, message] of pathErrors) {
-    const { status, stdout, stderr } = runCustomDesign(path);
-    assert.equal(status, 1);
+    const { status, stdout, stderr } = replay(path);
+    assert.equal(status, 2);
     assert.equal(stdout, "");
-    assert.equal(stderr, message + "\n");
+    assert.ok(stderr.includes(message));
+    assert.ok(!stderr.includes(path));
   }
 });
 
-test("the custom CLI reports JSON and validation errors on stderr", (t) => {
+test("the CLI reports saved-design validation errors on stderr", (t) => {
   const temp = mkdtempSync(join(tmpdir(), "countpower-custom-design-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const settingsFile = join(temp, "invalid.json");
@@ -180,8 +209,8 @@ test("the custom CLI reports JSON and validation errors on stderr", (t) => {
     [JSON.stringify({ ...settings, maxSampleSize: 61 }), /Maximum sample size must be an integer from 1 to 60/],
   ]) {
     writeFileSync(settingsFile, contents);
-    const { status, stdout, stderr } = runCustomDesign(settingsFile);
-    assert.equal(status, 1);
+    const { status, stdout, stderr } = replay(settingsFile);
+    assert.equal(status, 2);
     assert.equal(stdout, "");
     assert.match(stderr, message);
   }

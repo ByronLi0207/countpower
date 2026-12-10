@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
+const channel = process.env.COUNTPOWER_BROWSER_CHANNEL;
 
 export default defineConfig({
   testDir: ".",
@@ -9,10 +10,14 @@ export default defineConfig({
   reporter: "list",
   outputDir: "../test-results",
   projects: [
-    { name: "chromium", testMatch: "calculator.spec.mjs" },
+    {
+      name: "chromium",
+      testMatch: channel ? ["calculator.spec.mjs", "engine-smoke.spec.mjs"] : "calculator.spec.mjs",
+      use: { channel },
+    },
     {
       name: "phone", testMatch: "phone.spec.mjs",
-      use: { ...devices["Pixel 7"], viewport: { ...devices["Pixel 7"].viewport, width: 390 } },
+      use: { ...devices["Pixel 7"], channel, viewport: { ...devices["Pixel 7"].viewport, width: 390 } },
     },
     { name: "firefox", testMatch: "engine-smoke.spec.mjs", use: { browserName: "firefox" } },
     { name: "webkit", testMatch: "engine-smoke.spec.mjs", use: { browserName: "webkit" } },

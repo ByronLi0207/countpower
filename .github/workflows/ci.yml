@@ -19,7 +19,12 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
-      - run: node bin/countpower.js lot --size 120 --k0 12 --k1 24
+      - name: Smoke test the installed CLI
+        if: matrix.node == 22
+        run: |
+          archive=$(npm pack --silent)
+          npm install --prefix "$RUNNER_TEMP/countpower-smoke" "./$archive"
+          "$RUNNER_TEMP/countpower-smoke/node_modules/.bin/countpower" binomial --p0 0.20 --p1 0.40
 
   browser:
     runs-on: ubuntu-latest

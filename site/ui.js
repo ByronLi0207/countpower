@@ -1,5 +1,5 @@
 import { MAX_POPULATION_SIZE, MAX_SAMPLE_SIZE } from "./power.js";
-import { serializeDesignCsv } from "./design-csv.js";
+import { serializeDesignCsv, serializeSelectedDesignCsv } from "./design-csv.js";
 import { renderPowerChart } from "./power-chart.js";
 import { BINOMIAL_PRESET, FINITE_LOT_PRESET } from "./design-presets.js";
 import { parseDesignSettings, stringifyDesignSettings } from "./design-settings.js";
@@ -15,6 +15,7 @@ const openDesignButton = field("open-design");
 const chart = field("power-chart");
 const errorMessage = field("form-error");
 const downloadButton = field("download-csv");
+const resultsDownloadButton = field("download-results-csv");
 const saveButton = field("save-design");
 const designFileInput = field("design-file");
 const designFileError = field("design-file-error");
@@ -43,7 +44,6 @@ let currentSettingsKey = null;
 let activeWorker = null;
 let pendingSettingsKey = null;
 let activeDesignFile = null;
-let inspectionPreset = true;
 let sampleMaximumEdited = false;
 
 const selectedRow = ({ firstMeeting, bestPower }) => firstMeeting ?? bestPower;
@@ -80,13 +80,6 @@ function applyDesignSettings(settings) {
   updateModelFields();
 }
 
-function setInspectionPreset(active) {
-  inspectionPreset = active;
-  field("whole-lot-hint").textContent = (active
-    ? "The inspection example uses defective-item counts for the whole lot."
-    : "Enter success counts for the whole lot.") + " K₁ is the count used to calculate power.";
-}
-
 function sampleLimit() {
   if (form.elements.model.value === "binomial") return MAX_SAMPLE_SIZE;
   const value = populationSize.value.trim();
@@ -120,7 +113,8 @@ function clearAuditJumpError() {
 }
 
 function updateResultControls() {
-  const unavailable = downloadButton.disabled || activeDesignFile !== null || !calculationStatus.hidden;
+  const unavailable = !currentDesign || !staleNote.hidden || activeDesignFile !== null || !calculationStatus.hidden;
+  downloadButton.disabled = resultsDownloadButton.disabled = unavailable;
   saveButton.disabled = auditSampleSize.disabled = auditSampleJump.disabled = unavailable;
   if (unavailable) clearAuditJumpError();
 }
@@ -140,14 +134,12 @@ function showDesignFileError(reason) {
 function showPreviousResults(message) {
   staleNote.textContent = auditStaleNote.textContent = message;
   staleNote.hidden = auditStaleNote.hidden = !currentDesign;
-  downloadButton.disabled = true;
   updateResultControls();
   selectedAuditJump.hidden = true;
 }
 
 function enableCurrentResultActions() {
   staleNote.hidden = auditStaleNote.hidden = true;
-  downloadButton.disabled = false;
   updateResultControls();
   selectedAuditJump.hidden = false;
 }
@@ -181,7 +173,6 @@ function markStale() {
 function loadExample() {
   const preset = selectedPreset();
   applyDesignSettings(preset);
-  setInspectionPreset(preset.model === "hypergeometric");
   sampleMaximumEdited = false;
   updateSampleLimit();
   runDesign();
@@ -213,7 +204,6 @@ async function openDesignFile() {
   }
 
   applyDesignSettings(settings);
-  setInspectionPreset(false);
   sampleMaximumEdited = true;
   updateSampleLimit();
   runDesign();
@@ -333,7 +323,7 @@ function focusAuditRow(sampleSize) {
   auditFrame.scrollIntoView({ block: "center", inline: "nearest" });
 }
 
-function renderResults(inspectionExample) {
+function renderResults() {
   const { firstMeeting, settings } = currentDesign;
   const selected = selectedRow(currentDesign);
   const targetLabel = requestedPercentFormat.format(Number(settings.targetPower));
@@ -355,16 +345,14 @@ function renderResults(inspectionExample) {
   field("reject-rule").textContent = selected.criticalCount === null
     ? "At n = " + selected.sampleSize + ", no outcome can reject H₀ at the specified α."
     : "At n = " + selected.sampleSize + ", reject H₀ when " + rejection
-      + (inspectionExample ? ", where X counts defective items in the sample." : ", where X is the observed success count.");
+      + (finite ? ", where X counts marked items in the sample." : ", where X counts successes in the sample.");
   field("result-null").textContent = "H₀: " + parameter + " " + nullComparison + " " + nullValue;
   field("result-alternative").textContent = parameter + " = " + alternativeValue;
-  const countMeaning = inspectionExample ? "defective items" : "successes";
   const parameterMeaning = finite
-    ? "K counts " + countMeaning + " in the whole lot (N = " + settings.populationSize + ")."
+    ? "K counts marked items in the whole lot (N = " + settings.populationSize + ")."
     : "p is the common success probability.";
   field("hypothesis-note").textContent = parameterMeaning
-    + " Attained α is calculated at the null boundary and power at the planning alternative.";
-  field("inspection-context").hidden = !inspectionExample;
+    + " Attained α is the chance of rejecting at the null boundary. Power is the chance of rejecting at the planning alternative.";
   resultStatus.textContent = firstMeeting
     ? "Minimum sample size " + firstMeeting.sampleSize + ", with power " + powerLabel + "."
     : "No sample size through " + settings.maxSampleSize + " reaches the " + targetLabel
@@ -405,8 +393,7 @@ function runDesign() {
     direction: form.elements.direction.value,
     ...Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()])),
   };
-  const inspectionExample = inspectionPreset;
-  const settingsKey = JSON.stringify([settings, inspectionExample]);
+  const settingsKey = JSON.stringify(settings);
   if (settingsKey === pendingSettingsKey) return;
 
   const matchesCurrent = settingsKey === currentSettingsKey;
@@ -437,7 +424,7 @@ function runDesign() {
       settings.populationSize = model === "hypergeometric" ? Number(settings.populationSize) : null;
       currentDesign = { settings, ...result };
       currentSettingsKey = settingsKey;
-      renderResults(inspectionExample);
+      renderResults();
     };
     worker.onerror = () => {
       if (activeWorker !== worker) return;
@@ -469,10 +456,6 @@ form.addEventListener("submit", (event) => {
 form.addEventListener("input", (event) => {
   const input = event.target;
   if (input.name === "model") updateModelFields();
-  if (inspectionPreset && (input.name === "model" || input.name === "direction"
-    || input === populationSize || input.id === "null-count" || input.id === "alternative-count")) {
-    setInspectionPreset(false);
-  }
   if (input === sampleMaximum) sampleMaximumEdited = true;
   if (input.name === "model" || input === populationSize) updateSampleLimit();
   markStale();
@@ -488,8 +471,12 @@ useExampleButton.addEventListener("click", loadExample);
 openDesignButton.addEventListener("click", () => designFileInput.click());
 designFileInput.addEventListener("change", openDesignFile);
 downloadButton.addEventListener("click", () => {
-  const csv = serializeDesignCsv(currentDesign.settings, currentDesign);
+  const csv = serializeSelectedDesignCsv(currentDesign.settings, currentDesign);
   downloadFile(csv, "text/csv;charset=utf-8", "countpower-design.csv");
+});
+resultsDownloadButton.addEventListener("click", () => {
+  const csv = serializeDesignCsv(currentDesign.settings, currentDesign);
+  downloadFile(csv, "text/csv;charset=utf-8", "countpower-results.csv");
 });
 saveButton.addEventListener("click", () => {
   if (saveButton.disabled) return;

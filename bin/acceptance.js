@@ -6,8 +6,8 @@ import {
 import { parseAcceptanceCsv } from "./acceptance-csv.js";
 
 const usage = `Usage:
-  countpower acceptance --input <file.csv> [--max <n>]
-  countpower acceptance --aql <p> --ltpd <p> [--alpha <p>] [--beta <p>] [--size <N>] [--max <n>]
+  countpower acceptance --input <file.csv> [--max <n>] [--details]
+  countpower acceptance --aql <p> --ltpd <p> [--alpha <p>] [--beta <p>] [--size <N>] [--max <n>] [--details]
 
 CSV headers: required aql and ltpd, optional alpha, beta, and lot_size.
 Omitted risks or blank CSV risk cells use alpha ${DEFAULT_ACCEPTANCE_ALPHA} and beta ${DEFAULT_ACCEPTANCE_BETA}.
@@ -17,6 +17,7 @@ Use decimal fractions for quality levels and risks. Finite lots use floor(N * AQ
 and ceil(N * LTPD) as the numbers of defective items at the two risk limits.
 The maximum sample size defaults to ${MAX_ACCEPTANCE_SAMPLE_SIZE}. Use --max to set a lower limit.
 For a finite lot, the search also stops at the lot size.
+Use --details to show the inputs and acceptance probabilities.
 Exit status 1 means at least one plan was infeasible within the search limit.
 Exit status 2 means an input error.
 `;
@@ -68,28 +69,47 @@ function formatProbability(value) {
   return String(rounded === 1 ? value : rounded);
 }
 
-function summary({ line, settings }, { populationSize, maxSampleSize, plan }) {
+function formatPercent(value, digits) {
+  const percentage = 100 * value;
+  const rounded = Number(percentage.toPrecision(digits));
+  return `${rounded === 100 ? percentage : rounded}%`;
+}
+
+function riskPoint({ defectiveCount, defectiveFraction }, populationSize) {
+  const percent = formatPercent(defectiveFraction, 3);
+  return populationSize === null ? `${percent} defective` : `${defectiveCount}/${populationSize} defective, ${percent}`;
+}
+
+function summary({ line, settings }, { populationSize, maxSampleSize, plan }, details) {
   const finiteLot = populationSize !== null;
+  const source = line === undefined ? "" : ` (CSV line ${line})`;
   const lines = [];
-  if (line !== undefined) lines.push(`CSV line ${line}`);
+  if (plan === null) {
+    lines.push(`No plan up to sample size ${maxSampleSize} meets both risk limits${source}.`);
+  } else {
+    const { sampleSize, acceptanceNumber, producerRisk, consumerRisk, oc } = plan;
+    const sample = sampleSize === 1 ? "Sample 1 item." : `Sample ${sampleSize} items.`;
+    const rule = acceptanceNumber === 0 ? "Accept the lot only if none of the sampled items are defective."
+      : `Accept the lot if at most ${acceptanceNumber} sampled items are defective.`;
+    lines.push(
+      `Plan meets both risk limits${source}.`,
+      `${sample} ${rule}`,
+      `Risk of rejecting at AQL (${riskPoint(oc[0], populationSize)}): ${formatPercent(producerRisk, 8)}.`,
+      `Risk of accepting at LTPD (${riskPoint(oc.at(-1), populationSize)}): ${formatPercent(consumerRisk, 8)}.`,
+    );
+  }
+  if (!details) {
+    lines.push(plan === null ? "Use --details for inputs." : "Use --details for inputs and acceptance probabilities.");
+    return lines.join("\n");
+  }
+
   lines.push(`Model: ${finiteLot ? "hypergeometric" : "binomial"}`);
   if (finiteLot) lines.push(`Lot size: ${populationSize}`);
   const { aql, ltpd, alpha, beta } = settings;
   lines.push(`AQL ${aql}, LTPD ${ltpd}, alpha ${alpha}, beta ${beta}`);
-  if (plan === null) {
-    lines.push(`No plan up to sample size ${maxSampleSize} meets both risk limits.`);
-    return lines.join("\n");
-  }
-  const { sampleSize, acceptanceNumber, producerRisk, consumerRisk, oc } = plan;
-  lines.push(
-    `Sample size n: ${sampleSize}`,
-    `Acceptance number c: ${acceptanceNumber}`,
-    `Accept the lot if at most ${acceptanceNumber} sampled items are defective.`,
-    `Producer risk at AQL: ${formatProbability(producerRisk)}`,
-    `Consumer risk at LTPD: ${formatProbability(consumerRisk)}`,
-    `point,defective_fraction,${finiteLot ? "defective_count," : ""}acceptance_probability`,
-  );
-  for (const row of oc) {
+  if (plan === null) return lines.join("\n");
+  lines.push(`point,defective_fraction,${finiteLot ? "defective_count," : ""}acceptance_probability`);
+  for (const row of plan.oc) {
     const fields = [row.point, formatProbability(row.defectiveFraction)];
     if (finiteLot) fields.push(row.defectiveCount);
     fields.push(formatProbability(row.acceptanceProbability));
@@ -104,7 +124,7 @@ export function runAcceptance(args) {
       aql: { type: "string" }, ltpd: { type: "string" },
       alpha: { type: "string" }, beta: { type: "string" },
       size: { type: "string" }, max: { type: "string" },
-      input: { type: "string" }, help: { type: "boolean" },
+      input: { type: "string" }, details: { type: "boolean" }, help: { type: "boolean" },
     } });
     if (values.help) {
       process.stdout.write(usage);
@@ -124,7 +144,7 @@ export function runAcceptance(args) {
         cachedPlans.set(key, result);
       }
       infeasible ||= result.plan === null;
-      return summary(resolved, result);
+      return summary(resolved, result, values.details);
     });
     console.log(reports.join("\n\n"));
     return infeasible ? 1 : 0;

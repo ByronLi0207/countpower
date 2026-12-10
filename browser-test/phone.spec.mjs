@@ -19,7 +19,7 @@ test("fits the chart and scrolls the audit independently at phone width", async 
   await expect(page.locator("#audit-overflow-note")).toBeInViewport({ ratio: 1 });
 
   const audit = page.locator("#audit-table-frame");
-  await expect(audit).toHaveAccessibleName("Sample-size audit");
+  await expect(audit).toHaveAccessibleName("Results by sample size");
   await expect(audit).toHaveAccessibleDescription(/Swipe or use the arrow keys to see all columns/);
   await expect(audit.getByRole("columnheader", { name: "Target met" })).toHaveCount(1);
   expect(await audit.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
@@ -54,7 +54,7 @@ test("shows the exact unsuccessful verdict and preserves touch scrolling", async
   await page.getByLabel("Maximum sample size").fill("100");
   await page.getByRole("button", { name: "Calculate design" }).tap();
   await expect(page.locator("#achieved-power")).toHaveText("≈100%");
-  await page.getByRole("button", { name: "View in audit" }).tap();
+  await page.getByRole("button", { name: "View in table" }).tap();
 
   await expect(page.locator("#audit-row-100")).toBeFocused();
   const verdict = page.locator("#audit-selected-verdict");

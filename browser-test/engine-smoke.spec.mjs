@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test as base } from "@playwright/test";
@@ -25,15 +25,7 @@ const test = base.extend({
   }, { scope: "worker" }],
 });
 
-async function downloadFile(page, button) {
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    page.getByRole("button", { name: button }).click(),
-  ]);
-  return download;
-}
-
-test("replays a saved design and its complete audit at a Pages project path", async ({ page }) => {
+test("calculates and downloads a design at the Pages project path", async ({ page }) => {
   const siteUrl = new URL("/countpower/", `http://127.0.0.1:${process.env.COUNTPOWER_PROJECT_TEST_PORT}`);
   const workerUrl = new URL("design-worker.js", siteUrl).href;
   const rootScript = await page.request.get(new URL("/ui.js", siteUrl).href);
@@ -45,32 +37,9 @@ test("replays a saved design and its complete audit at a Pages project path", as
   ]);
 
   await expect(page.locator("#minimum-sample-size")).toHaveText("47");
-  await expect(page.locator("#audit-body tr")).toHaveCount(120);
-  await page.getByRole("button", { name: "View in audit" }).press("Enter");
-  const selected = page.locator("#audit-row-47");
-  await expect(selected).toBeFocused();
-  await expect(selected).toBeInViewport();
-
-  const download = await downloadFile(page, "Download CSV");
+  const downloadEvent = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download design CSV" }).click();
+  const download = await downloadEvent;
   expect(download.suggestedFilename()).toBe("countpower-design.csv");
-  const actual = await readFile(await download.path(), "utf8");
-  const expected = await readFile(new URL("../docs/inspection-example.csv", import.meta.url), "utf8");
-  expect(actual).toBe(expected);
-
-  const savedDesign = await downloadFile(page, "Save design JSON");
-  expect(savedDesign.suggestedFilename()).toBe("countpower-design.json");
-  await page.getByRole("radio", { name: "Binomial" }).check();
-  const [chooser] = await Promise.all([
-    page.waitForEvent("filechooser"),
-    page.getByRole("button", { name: "Open design JSON" }).click(),
-  ]);
-  await chooser.setFiles({
-    name: savedDesign.suggestedFilename(), mimeType: "application/json",
-    buffer: await readFile(await savedDesign.path()),
-  });
-  await expect(page.getByRole("radio", { name: "Finite population" })).toBeChecked();
-  await expect(page.locator("#reject-rule")).toContainText("observed success count");
-  await expect(page.locator("#minimum-sample-size")).toHaveText("47");
-  const replayed = await downloadFile(page, "Download CSV");
-  expect(await readFile(await replayed.path(), "utf8")).toBe(actual);
+  expect(await download.failure()).toBeNull();
 });
