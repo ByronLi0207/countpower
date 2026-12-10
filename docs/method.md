@@ -167,6 +167,7 @@ npx github:ByronLi0207/countpower lot --size 120 --k0 12 --k1 24
 ```text
 Target power met. Sample size: 47.
 Reject the null if the sample has 8 or more marked items.
+Hypergeometric model with lot size 120, null boundary k0 = 12, and planning alternative k1 = 24.
 Power: 0.812032 (target 0.80). Attained significance level: 0.0419192 (limit 0.05).
 Use --csv for results by sample size.
 ```
@@ -229,36 +230,26 @@ npx github:ByronLi0207/countpower acceptance --size 31 --aql 0.01 --ltpd 0.05 --
 
 ## Plan several lots at once
 
-To plan several lots at once, give a CSV with one specification per row. With [examples/receiving-inspection.csv](../examples/receiving-inspection.csv) saved in the working directory:
+A CSV has one plan specification per row. Use `aql` and `ltpd` headers.
+Optional headers are `lot_size`, `alpha`, `beta`, `part` and `lot_id`.
+Headers ignore case and surrounding spaces. `Lot Size` and `Lot ID` also work.
+Quote counts such as `"1,200"` and leave lot size blank for the binomial model.
+A blank risk uses its default. The planner ignores extra columns.
 
-```sh
-npx github:ByronLi0207/countpower acceptance --input receiving-inspection.csv
-```
-
-```text
-Plan meets both risk limits (CSV line 2).
-Sample 128 items. Accept the lot if at most 3 sampled items are defective.
-Risk of rejecting at AQL (12/1200 defective, 1%): 3.0981159%.
-Risk of accepting at LTPD (60/1200 defective, 5%): 9.9499582%.
-Use --details for inputs and acceptance probabilities.
-```
-
-A CSV has one plan specification per row. The required headers are `aql` and `ltpd`. The optional headers are `lot_size`, `alpha` and `beta`. Headers ignore case and surrounding spaces. `lot size` also works. Quote counts such as `"1,200"` and leave the lot size blank for the binomial model. A blank risk uses its default. Extra columns do not affect the plan. Use `--input -` to read from standard input.
-
-The search checks up to 5,000 items or the lot size if smaller. Use `--max` for a lower limit. Exit status 1 means at least one plan fell short within the search limit. Exit status 2 means an input error.
-
-## Read lots from standard input
-
-With [receiving-inspection.csv](../examples/receiving-inspection.csv)
-saved in the working directory, pass the file to standard input.
-
-```sh
-npx github:ByronLi0207/countpower acceptance --input - < receiving-inspection.csv
-```
-
-## Export acceptance plans to a receiving sheet
+<a name="read-lots-from-standard-input"></a>
 
 Run from the cloned repository root. [The example](../examples/receiving-lots.csv) uses two synthetic shipments.
+Read the file directly or pass it to standard input.
+
+```sh
+npx github:ByronLi0207/countpower acceptance --input examples/receiving-lots.csv
+npx github:ByronLi0207/countpower acceptance --input - < examples/receiving-lots.csv
+```
+
+<a name="export-acceptance-plans-to-a-receiving-sheet"></a>
+
+Use `--csv` for one result row per specification. The search checks up to 5,000
+items or the lot size if smaller. Use `--max` to lower the limit.
 
 ```sh
 npx github:ByronLi0207/countpower acceptance --input examples/receiving-lots.csv --max 150 --csv
@@ -272,7 +263,8 @@ infeasible,EPDM seal,ES-261210-14,3,800,,,4,,16,
 
 The export keeps optional `part` and `lot_id` values. Use `input_line` to match rows without IDs. A plan entered with flags uses line 1.
 Risks are decimal fractions. The lot size and defect counts are blank for the binomial model.
-The sample size, acceptance number and risks are blank when no plan meets both limits within the search. This example exits with status 1.
+The sample size, acceptance number and risks are blank when no plan meets both limits within the search.
+Exit status 1 means at least one plan fell short, as in this export. Exit status 2 means an input error.
 Add `--details` to print the inputs and acceptance probabilities to standard error while keeping standard output as CSV.
 
 The CSV uses CRLF line endings.
@@ -280,8 +272,6 @@ The CSV uses CRLF line endings.
 ## Use the calculator in a browser
 
 [Open the calculator](https://byronli0207.github.io/countpower/) to plan a test and plot power by sample size. Download the selected design as one CSV row or download the full search. A larger sample can have lower power when the cutoff changes.
-
-![The calculator showing the finite-lot example with 47 items and 81.2% power](countpower.png)
 
 ## Run the calculator locally
 

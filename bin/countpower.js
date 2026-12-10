@@ -155,6 +155,11 @@ function summary(settings, design) {
   lines.push(row.criticalCount === null
     ? "No count in a sample of this size rejects the null."
     : `Reject the null if the sample has ${row.criticalCount} or ${greater ? "more" : "fewer"} ${unit}.`);
+  const nullValue = String(settings.nullValue).trim();
+  const alternativeValue = String(settings.alternativeValue).trim();
+  lines.push(lot
+    ? `Hypergeometric model with lot size ${settings.populationSize}, null boundary k0 = ${nullValue}, and planning alternative k1 = ${alternativeValue}.`
+    : `Binomial model with null boundary p0 = ${nullValue} and planning alternative p1 = ${alternativeValue}.`);
   const alphaLimit = String(settings.alpha).trim();
   const alpha = row.achievedAlphaBelowNominal
     ? formatProbability(row.achievedAlpha, row.achievedAlphaRoundedToEndpoint, alphaLimit, true)

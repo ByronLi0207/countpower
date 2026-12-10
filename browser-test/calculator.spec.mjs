@@ -42,9 +42,13 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator("#result-content")).toBeVisible();
 });
 
+test("links to the one-lot acceptance guide", async ({ page }) => {
+  await expect(page.getByRole("link", { name: "acceptance sampling command" })).toHaveAttribute(
+    "href", "https://github.com/ByronLi0207/countpower/blob/main/docs/method.md#set-a-rule-for-one-lot",
+  );
+});
+
 test("shows the finite-lot example and offers separate design and results downloads", async ({ page }) => {
-  const intro = page.locator(".intro p");
-  await expect(intro.getByRole("link", { name: "acceptance sampling command" })).toHaveAttribute("href", /#acceptance-sampling$/);
   await expect(page.getByRole("radio", { name: "Finite population" })).toBeChecked();
   await expect(page.locator("#minimum-sample-size")).toHaveText("47");
   await expect(page.locator("#achieved-power")).toHaveText(/^81\.20?%$/);

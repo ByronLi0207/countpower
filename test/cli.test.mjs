@@ -8,20 +8,26 @@ import { fileURLToPath } from "node:url";
 const cli = fileURLToPath(new URL("../bin/countpower.js", import.meta.url));
 const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" });
 
-test("binomial design prints the sample size and rejection rule", () => {
+test("binomial design prints the sample size, rejection rule, and model inputs", () => {
   const { status, stdout } = run("binomial", "--p0", "0.20", "--p1", "0.40");
   assert.equal(status, 0);
-  assert.match(stdout, /^Target power met\. Sample size: 35\./);
-  assert.match(stdout, /12 or more successes/);
+  assert.deepEqual(stdout.split("\n").slice(0, 3), [
+    "Target power met. Sample size: 35.",
+    "Reject the null if the sample has 12 or more successes.",
+    "Binomial model with null boundary p0 = 0.20 and planning alternative p1 = 0.40.",
+  ]);
   assert.match(stdout, /Power: 0\.804825 \(target 0\.80\)\. Attained significance level: 0\.0343574 \(limit 0\.05\)\./);
   assert.match(stdout, /Use --csv for results by sample size/);
 });
 
-test("lot design infers a lower-tail test when the alternative is below the null", () => {
+test("lot design prints the lower-tail rule and model inputs", () => {
   const { status, stdout } = run("lot", "--size", "60", "--k0", "18", "--k1", "8", "--max", "45");
   assert.equal(status, 0);
-  assert.match(stdout, /^Target power met\. Sample size: 25\./);
-  assert.match(stdout, /4 or fewer marked items/);
+  assert.deepEqual(stdout.split("\n").slice(0, 3), [
+    "Target power met. Sample size: 25.",
+    "Reject the null if the sample has 4 or fewer marked items.",
+    "Hypergeometric model with lot size 60, null boundary k0 = 18, and planning alternative k1 = 8.",
+  ]);
 });
 
 test("unreachable targets exit with status 1 in text and CSV modes", () => {

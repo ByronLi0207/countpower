@@ -45,7 +45,7 @@ function readRecord(text, cursor, csvError, headers = []) {
 
 export function parseAcceptanceCsv(text, source = "CSV") {
   function csvError(line, column, message, header) {
-    const label = Object.hasOwn(planFields, header) ? ` (${header})` : "";
+    const label = header === "lot_id" || Object.hasOwn(planFields, header) ? ` (${header})` : "";
     return new Error(`${source} line ${line}, column ${column}${label}: ${message}`);
   }
   text = text.replace(/^\uFEFF/, "");
@@ -53,7 +53,7 @@ export function parseAcceptanceCsv(text, source = "CSV") {
   const headerRecord = readRecord(text, cursor, csvError);
   if (!headerRecord) throw csvError(1, 1, "Expected a header row. Add aql and ltpd column names.");
 
-  const headers = headerRecord.fields.map(({ value }) => value.trim().toLowerCase().replace(/^lot[ \t]+size$/, "lot_size"));
+  const headers = headerRecord.fields.map(({ value }) => value.trim().toLowerCase().replace(/^lot[ \t]+(id|size)$/, "lot_$1"));
   const headerColumns = new Map();
   for (const [index, header] of headers.entries()) {
     const { line } = headerRecord.fields[index];

@@ -136,6 +136,31 @@ test("an unreadable CSV names the path and how to correct it", () => {
 const csvHeader = "status,part,lot_id,input_line,lot_size,sample_size,acceptance_number,"
   + "aql_defective_count,producer_risk,ltpd_defective_count,consumer_risk";
 
+test("acceptance --csv preserves leading zeros under the Lot ID header", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "countpower-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "erp.csv");
+  writeFileSync(path, "Part,Lot ID,Lot Size,AQL,LTPD\nHousing seal,000243,240,.005,.03\n");
+
+  const { status, stdout, stderr } = run("--input", path, "--csv");
+  assert.equal(status, 0, stderr);
+  assert.equal(stderr, "");
+  assert.match(stdout, /^met,Housing seal,000243,2,240,97,1,1,0,8,[\d.]+\r$/m);
+});
+
+test("acceptance --csv rejects conflicting lot ID headers", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "countpower-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "erp.csv");
+  writeFileSync(path, "Part,lot_id,Lot ID,Lot Size,AQL,LTPD\nHousing seal,000243,000244,240,.005,.03\n");
+
+  const { status, stdout, stderr } = run("--input", path, "--csv");
+  assert.equal(status, 2);
+  assert.equal(stdout, "");
+  assert.ok(stderr.includes(path), stderr);
+  assert.match(stderr, /line 1, column 3 \(lot_id\): Duplicate header\. Keep one column with this name\./);
+});
+
 test("acceptance --csv keeps one row per lot from a spreadsheet export", () => {
   const input = [
     "\uFEFF",
