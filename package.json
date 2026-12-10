@@ -7,6 +7,10 @@
   "bin": {
     "countpower": "bin/countpower.js"
   },
+  "files": [
+    "bin",
+    "site"
+  ],
   "engines": {
     "node": ">=22"
   },
