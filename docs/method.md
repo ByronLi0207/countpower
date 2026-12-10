@@ -1,5 +1,17 @@
 # Statistical method and usage
 
+Run `npx` examples in an empty directory. Run `node` and `npm` commands from
+the root of a cloned repository. Use decimal fractions for rates and whole
+numbers for lot sizes and counts.
+
+- [Power tests](#plan-a-test-for-a-finite-lot) and [test limits](#set-the-test-limits)
+- [CSV output](#csv-reference) and [saved designs](#replay-a-saved-design)
+- [Acceptance plans](#set-a-rule-for-one-lot) and [plan details](#see-how-a-plan-was-calculated)
+- [Batch plans](#plan-several-lots-at-once), [standard input](#read-lots-from-standard-input) and [risk CSV](#export-acceptance-plans-to-a-receiving-sheet)
+- [Inspection sheets](#write-an-incoming-inspection-sheet) and [dock reports](#plan-work-by-receiving-dock)
+- [Local calculator](#run-the-calculator-locally) and [JavaScript](#use-from-javascript)
+- [SECOM case](case-secom.md)
+
 Let X be the count of successes in a fixed sample of n. A success can be a
 defective item or any other outcome you decide to count before sampling.
 
@@ -89,7 +101,13 @@ chooses the smallest n for which an acceptance cutoff satisfies both limits.
 
 Use **Download design CSV** for the selected row and **Download results CSV**
 for the search across all sample sizes. The CLI's `--csv` writes the full
-table to standard output. For example, from the repository root:
+table to standard output.
+
+```sh
+node bin/countpower.js lot --size 120 --k0 12 --k1 24 --csv
+```
+
+To save the same output to a file, redirect it.
 
 ```sh
 node bin/countpower.js lot --size 120 --k0 12 --k1 24 --csv > power-by-size.csv
@@ -130,8 +148,28 @@ design JSON** or pass it to the CLI. Both use the same validator and engine.
 The browser accepts files up to 16 KiB.
 
 ```sh
+node bin/countpower.js --input examples/custom-design.json
+```
+
+```text
+Target power met. Sample size: 25.
+Reject the null if the sample has 4 or fewer marked items.
+Hypergeometric model with lot size 60, null boundary k0 = 18, and planning alternative k1 = 8.
+Power: 0.81591 (target 0.80). Attained significance level: 0.0412459 (limit 0.05).
+Use --csv for results by sample size.
+```
+
+Add `--csv` and redirect the output to save the full search.
+
+```sh
 node bin/countpower.js --input examples/custom-design.json --csv > lower-count.csv
 node bin/countpower.js --input examples/custom-binomial.json --csv > response.csv
+```
+
+The selected design is on line 26 of `lower-count.csv`.
+
+```csv
+hypergeometric,less,60,18,8,0.05,0.80,45,25,4,<=,0.041245936924550836,0.8159100337510148,true,true,false,false,true,0.2.2,1,below
 ```
 
 The [lower-count example](../examples/custom-design.json) takes 25 items
@@ -159,6 +197,12 @@ within that limit.
 ## Plan a test for a finite lot
 
 For sampling without replacement from a finite lot, give the lot size and the two counts in the whole lot.
+
+```sh
+node bin/countpower.js lot --size 120 --k0 12 --k1 24
+```
+
+For the same calculation with `npx`, run this command.
 
 ```sh
 npx github:ByronLi0207/countpower lot --size 120 --k0 12 --k1 24
@@ -192,9 +236,23 @@ For example, set the target power to 0.90 and check up to 120 draws.
 npx github:ByronLi0207/countpower binomial --p0 0.20 --p1 0.40 --alpha 0.05 --power 0.90 --max 120
 ```
 
+```text
+Target power met. Sample size: 47.
+Reject the null if the sample has 15 or more occurrences of the counted event.
+Binomial model with null boundary p0 = 0.20 and planning alternative p1 = 0.40.
+Power: 0.901226 (target 0.90). Attained significance level: 0.0366369 (limit 0.05).
+Use --csv for results by sample size.
+```
+
 ## Set a rule for one lot
 
 Use `acceptance` when you need a rule for releasing a lot with limits on rejecting a good lot and accepting a bad lot. Enter the acceptable quality level (AQL) and the lot tolerance percent defective (LTPD) as decimal fractions. Producer and consumer risk limits default to 0.05 and 0.10.
+
+```sh
+node bin/countpower.js acceptance --size 31 --aql 0.01 --ltpd 0.05
+```
+
+For the same calculation with `npx`, run this command.
 
 ```sh
 npx github:ByronLi0207/countpower acceptance --size 31 --aql 0.01 --ltpd 0.05
@@ -212,11 +270,24 @@ The risk points for a finite lot round down at AQL and up at LTPD to whole numbe
 
 ## Set a rule for independent trials
 
-Leave out the lot size and set the producer and consumer risks with
-`--alpha` and `--beta`.
+Leave out the lot size to plan for independent trials.
+
+```sh
+node bin/countpower.js acceptance --aql 0.01 --ltpd 0.05
+```
+
+This `npx` example sets the same risk limits explicitly with `--alpha` and `--beta`.
 
 ```sh
 npx github:ByronLi0207/countpower acceptance --aql 0.01 --ltpd 0.05 --alpha 0.05 --beta 0.10
+```
+
+```text
+Plan meets both risk limits.
+Sample 132 items. Accept the lot if at most 3 sampled items are defective.
+Risk of rejecting at AQL (1% defective): 4.4252506%.
+Risk of accepting at LTPD (5% defective): 9.9228304%.
+Use --details for inputs and acceptance probabilities.
 ```
 
 ## See how a plan was calculated
@@ -226,6 +297,20 @@ each quality level.
 
 ```sh
 npx github:ByronLi0207/countpower acceptance --size 31 --aql 0.01 --ltpd 0.05 --details
+```
+
+```text
+Plan meets both risk limits.
+Sample 21 items. Accept the lot only if none of the sampled items are defective.
+Risk of rejecting at AQL (0/31 defective, 0%): 0%.
+Risk of accepting at LTPD (2/31 defective, 6.45%): 9.6774194%.
+Model: hypergeometric
+Lot size: 31
+AQL 0.01, LTPD 0.05, alpha 0.05, beta 0.10
+point,defective_fraction,defective_count,acceptance_probability
+AQL,0,0,1
+Midpoint,0.032258065,1,0.32258065
+LTPD,0.064516129,2,0.096774194
 ```
 
 ## Plan several lots at once
@@ -239,17 +324,39 @@ In quoted numbers such as `"1,200"`, commas separate thousands and a period mark
 Leave lot size blank for the binomial model.
 A blank risk uses its default. The planner ignores extra columns.
 
-<a name="read-lots-from-standard-input"></a>
-
 Run from the cloned repository root. [The example](../examples/receiving-lots.csv) uses two synthetic shipments.
-Read the file directly or pass it to standard input.
 
 ```sh
 node bin/countpower.js acceptance --input examples/receiving-lots.csv
+```
+
+The [standard-input example](#read-lots-from-standard-input) shows the output.
+
+### Read lots from standard input
+
+Use `--input -` to read the same CSV from standard input.
+
+```sh
 node bin/countpower.js acceptance --input - < examples/receiving-lots.csv
 ```
 
-<a name="export-acceptance-plans-to-a-receiving-sheet"></a>
+Both commands print the same plans.
+
+```text
+Plan meets both risk limits (CSV line 2).
+Sample 128 items. Accept the lot if at most 3 sampled items are defective.
+Risk of rejecting at AQL (12/1200 defective, 1%): 3.0981159%.
+Risk of accepting at LTPD (60/1200 defective, 5%): 9.9499582%.
+Use --details for inputs and acceptance probabilities.
+
+Plan meets both risk limits (CSV line 3).
+Sample 296 items. Accept the lot if at most 3 sampled items are defective.
+Risk of rejecting at AQL (4/800 defective, 0.5%): 1.8502512%.
+Risk of accepting at LTPD (16/800 defective, 2%): 9.9440249%.
+Use --details for inputs and acceptance probabilities.
+```
+
+### Export acceptance plans to a receiving sheet
 
 Use `--csv` to export calculated risks, one row per specification. The search
 checks up to 5,000 items or the lot size if smaller. Use `--max` to lower the limit.
@@ -382,7 +489,25 @@ one report and exits with status 1 if any lot is on hold.
 
 ## Run the calculator locally
 
-From the cloned repository, run `npm start -- 0` and open the address it prints. Port 0 selects a free port. Use `npm start` for port 4173. Any web server can serve the `site/` folder.
+Start the calculator on a free port.
+
+```sh
+npm start -- 0
+```
+
+Open the address it prints. The port number varies.
+
+```text
+CountPower is available at http://127.0.0.1:64436/
+```
+
+Use `npm start` for port 4173.
+
+```text
+CountPower is available at http://127.0.0.1:4173/
+```
+
+Any web server can serve the `site/` folder.
 
 ## Run a fixed source revision
 
@@ -397,7 +522,7 @@ git rev-parse HEAD
 
 ## Use from JavaScript
 
-Save this as `design.mjs` in the cloned repository root and run `node design.mjs`.
+Save this as `design.mjs` in the cloned repository root.
 
 ```js
 import { analyzeDesign } from "./site/power.js";
@@ -408,6 +533,20 @@ const design = analyzeDesign({
   alpha: "0.05", targetPower: "0.80", maxSampleSize: 120,
 });
 console.log(design.firstMeeting);
+```
+
+```sh
+node design.mjs
+```
+
+```text
+{
+  sampleSize: 35,
+  criticalCount: 12,
+  achievedAlpha: 0.034357400695492944,
+  power: 0.8048254965693624,
+  meetsTarget: true
+}
 ```
 
 ## Run browser tests
