@@ -6,6 +6,8 @@ a count or to set a rule for accepting a shipment.
 
 [Open the calculator](https://byronli0207.github.io/countpower/).
 
+![The calculator showing the finite-lot example with 47 items and 81.2% power](docs/countpower.png)
+
 ## Command line
 
 Use Node.js 22 or newer. The CLI has no runtime dependencies, and `npx` fetches it from GitHub.
