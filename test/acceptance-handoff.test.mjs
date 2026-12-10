@@ -35,7 +35,7 @@ function dockSummary({ source, sheet }, ...options) {
   return result;
 }
 
-test("the CSV sheet preserves ERP metadata and distinguishes ready and held lots", (t) => {
+test("the CSV sheet preserves lot metadata and omits repeated run settings", (t) => {
   const input = [
     "\uFEFF  INSPECTION lot , PO  Number , Supplier Batch ,Receiving Dock,Spec Version,SKU,Receipt Date, received qty (pcs) ,AQL,LTPD,Producer Risk Limit,Consumer Risk Limit, Inspection Instruction ",
     '000001,000102,"SUP, ""A""",Dock 1,Rév C,BR-01,2026-11-03,"1,250",0,.95,,," WI-318 §2, Shore A 65–75 "',
@@ -63,16 +63,14 @@ test("the CSV sheet preserves ERP metadata and distinguishes ready and held lots
   assert.equal(head, [
     "Inspection Lot", "Inspection Instruction", "PO Number", "Supplier Batch", "Receiving Dock", "Spec Revision", "Part", "Receipt Date",
     "Received Qty (pcs)", "AQL (fraction)", "LTPD (fraction)", "Producer Risk Limit (fraction)",
-    "Consumer Risk Limit (fraction)", "Sample Cap (pcs)", "Status", "Random Sample (pcs)",
+    "Consumer Risk Limit (fraction)", "Status", "Random Sample (pcs)",
     "Accept At Most (defective pcs)", "Reject At Least (defective pcs)", "Minimum Sample (pcs)",
-    "Extra Sample Above Cap (pcs)", "Search Limit (pcs)", "Tool Version",
+    "Extra Sample Above Cap (pcs)", "Search Limit (pcs)",
   ].join(","));
-  const version = ready.slice(ready.lastIndexOf(",") + 1);
-  assert.match(version, /^\d+\.\d+\.\d+$/);
-  assert.equal(ready, '000001," WI-318 §2, Shore A 65–75 ",000102,"SUP, ""A""",Dock 1,Rév C,BR-01,2026-11-03,1250,0,.95,0.05,0.10,2,Ready,1,0,1,,,2,' + version);
-  assert.equal(overCap, `L-008,,PO-0103,SUP-9,Dock 2,Rev D,BR-03,11/4/2026,8,.3,.6,.15,.30,2,Hold,,,,3,1,8,${version}`);
+  assert.equal(ready, '000001," WI-318 §2, Shore A 65–75 ",000102,"SUP, ""A""",Dock 1,Rév C,BR-01,2026-11-03,1250,0,.95,0.05,0.10,Ready,1,0,1,,,2');
+  assert.equal(overCap, "L-008,,PO-0103,SUP-9,Dock 2,Rev D,BR-03,11/4/2026,8,.3,.6,.15,.30,Hold,,,,3,1,8");
   // With one defective piece at LTPD, even sampling 5,000 leaves a 1,000/6,000 chance of accepting.
-  assert.equal(exhausted, `L-016,,PO-0104,SUP-10,Dock 3,Rev E,BR-04,11/5/2026,6000,0,.0001,0.05,0.10,2,Hold,,,,,,5000,${version}`);
+  assert.equal(exhausted, "L-016,,PO-0104,SUP-10,Dock 3,Rev E,BR-04,11/5/2026,6000,0,.0001,0.05,0.10,Hold,,,,,,5000");
 });
 
 test("the finite-lot cutoff agrees with hand counts of equally likely samples", (t) => {

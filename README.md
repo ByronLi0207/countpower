@@ -30,7 +30,7 @@ At the null rate of 0.20, the chance of rejecting is about 3.44%.
 
 ## More commands
 
-For the file examples and local commands, run
+Run `npx` examples in an empty directory. For the file examples and local commands, run
 `git clone https://github.com/ByronLi0207/countpower.git` and `cd countpower` first.
 
 | Task | Command | How to use it |
@@ -50,6 +50,8 @@ For the file examples and local commands, run
 | Run the calculator on your computer | `npm start -- 0` or `npm start` | [Local calculator](docs/method.md#run-the-calculator-locally) |
 | Call the engine from JavaScript | `node design.mjs` | [Create `design.mjs`](docs/method.md#use-from-javascript) |
 | Plan an inspection with real line-test data | `node bin/countpower.js --input examples/secom-design.json` | [SECOM case](docs/case-secom.md) |
+
+The three acceptance examples with `--max` write their output and exit with status 1 because a lot needs more than the sample limit.
 
 ## Inputs
 

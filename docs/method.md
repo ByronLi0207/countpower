@@ -279,10 +279,9 @@ The CSV uses CRLF line endings.
 ## Write an incoming inspection sheet
 
 From the cloned repository root, use [the example CSV](../examples/receiving-handoff.csv)
-with two synthetic receipts. Use `--handoff` to give receiving staff the
-sample size and the counts for accepting or rejecting each lot. Pass a new
-`.md` path for a short table or a new `.csv` path for the receiving records
-and plan inputs.
+with two synthetic receipts. Give `--handoff` a new `.md` path for a short
+table for receiving staff or a new `.csv` path for the receiving records and
+plan inputs. Both formats show the sample size and decision counts for ready lots.
 
 ```sh
 node bin/countpower.js acceptance --input examples/receiving-handoff.csv --max 180 --handoff inspection.csv
@@ -325,9 +324,10 @@ decision rule. Only held lots show a minimum sample and the number of pieces
 above the cap. The command writes the sheet and exits with status 1 if any lot
 is on hold.
 
-The CSV omits columns that are blank across all rows. It gives the search limit
-and tool version and uses UTF-8 with a byte-order mark for Excel. To keep leading
-zeros and date spelling in Excel, import the CSV with
+The Markdown sheet lists the sample cap, units and tool version above the table.
+The CSV keeps the search limit and omits columns that are blank across all rows.
+It uses UTF-8 with a byte-order mark for Excel. To keep leading zeros and date
+spelling in Excel, import the CSV with
 **From Text/CSV** and set those columns to **Text**. [Excel CSV import guide](https://support.microsoft.com/en-us/excel/import-or-export-text-txt-or-csv-files)
 
 ### Include work instructions
@@ -345,7 +345,6 @@ node bin/countpower.js acceptance --input examples/receiving-instructions.csv --
 Inspection sheet written to "inspection-with-instructions.md".
 ```
 
-The sheet uses a cap of 180 pieces per lot. Sample and defect counts are in pieces.
 The table starts with these rows.
 
 | Inspection Lot | Inspection Instruction | Spec Revision | Status | Random Sample | Accept At Most | Reject At Least | Minimum Sample | Extra Sample Above Cap |

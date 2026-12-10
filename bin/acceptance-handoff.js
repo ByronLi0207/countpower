@@ -16,7 +16,6 @@ const columns = [
   { key: "ltpd", label: "LTPD", unit: "fraction" },
   { key: "alpha", label: "Producer Risk Limit", unit: "fraction" },
   { key: "beta", label: "Consumer Risk Limit", unit: "fraction" },
-  { key: "cap", label: "Sample Cap", unit: "pcs" },
   { key: "status", label: "Status", markdown: true },
   { key: "sample", label: "Random Sample", unit: "pcs", markdown: true },
   { key: "accept", label: "Accept At Most", unit: "defective pcs", markdown: true },
@@ -24,7 +23,6 @@ const columns = [
   { key: "minimum", label: "Minimum Sample", unit: "pcs", markdown: true },
   { key: "aboveCap", label: "Extra Sample Above Cap", unit: "pcs", markdown: true },
   { key: "searchLimit", label: "Search Limit", unit: "pcs" },
-  { key: "version", label: "Tool Version" },
 ];
 
 function markdownText(value) {
@@ -58,11 +56,11 @@ export function writeAcceptanceHandoff(path, reports, cap) {
     }
     return {
       lotId: record.lotId, inspectionInstruction, poNumber, supplierBatch, receivingDock,
-      specRevision, part: record.part, receiptDate, populationSize, aql, ltpd, alpha, beta, cap,
+      specRevision, part: record.part, receiptDate, populationSize, aql, ltpd, alpha, beta,
       status: held ? "Hold" : "Ready",
       sample: plan?.sampleSize, accept: plan?.acceptanceNumber, reject: held ? undefined : plan.acceptanceNumber + 1,
       minimum, aboveCap: minimum === undefined ? undefined : minimum - cap,
-      searchLimit: expanded.maxSampleSize, version: ENGINE_VERSION,
+      searchLimit: expanded.maxSampleSize,
     };
   });
   const hold = reports.length - ready;
