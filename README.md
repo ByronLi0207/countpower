@@ -71,6 +71,29 @@ console.log(design.firstMeeting);
 
 `design.rows` holds the same fields for every sample size from 1 to `maxSampleSize`.
 
+### Acceptance sampling
+
+```sh
+npx github:ByronLi0207/countpower acceptance --aql 0.01 --ltpd 0.05
+```
+
+```text
+Model: binomial
+AQL 0.01, LTPD 0.05, alpha 0.05, beta 0.10
+Sample size n: 132
+Acceptance number c: 3
+Accept the lot if at most 3 sampled items are defective.
+Producer risk at AQL: 0.044252506
+Consumer risk at LTPD: 0.099228304
+point,defective_fraction,acceptance_probability
+AQL,0.01,0.95574749
+Midpoint,0.03,0.4384354
+LTPD,0.05,0.099228304
+```
+
+Use `--size` for a finite lot or `--input file.csv` to read specifications (`aql`, `ltpd`, and optional `lot_size`, `alpha`, and `beta` columns).
+The risk limits default to 0.05 and 0.10, and the search checks up to 5,000 items or the lot size if smaller.
+
 ## Limits
 
 - One-sided, fixed-sample tests only. No two-sided tests, no sequential or group-sequential designs.

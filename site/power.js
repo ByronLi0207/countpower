@@ -1,6 +1,9 @@
 export const ENGINE_VERSION = "0.2.2";
 export const MAX_SAMPLE_SIZE = 500;
 export const MAX_POPULATION_SIZE = 1_000_000;
+export const MAX_ACCEPTANCE_SAMPLE_SIZE = 5_000;
+export const DEFAULT_ACCEPTANCE_ALPHA = "0.05";
+export const DEFAULT_ACCEPTANCE_BETA = "0.10";
 
 function inputError(field, message) {
   return Object.assign(new RangeError(message), { field });
@@ -247,4 +250,130 @@ export function analyzeDesign(settings, { includeAlphaComparison = false } = {})
     rows.push(row);
   }
   return { rows, firstMeeting: rows.find((row) => row.meetsTarget) ?? null, bestPower };
+}
+
+function acceptanceRisk(value, field, name) {
+  const risk = decimal(value, field, name);
+  if (risk.numerator === 0n || risk.numerator === risk.denominator) {
+    throw inputError(field, `${name} must be strictly between 0 and 1.`);
+  }
+  return risk;
+}
+
+// For a fixed cutoff, drawing one more item removes from the CDF only
+// the samples that were exactly at the cutoff and draw a defective item.
+function binomialAcceptanceCdf({ numerator: defective, denominator: base }) {
+  const sound = base - defective;
+  return {
+    denominator: 1n,
+    accepted: 1n,
+    weight: 1n,
+    advance(n, c) {
+      this.accepted = this.accepted * base - this.weight * defective;
+      this.denominator *= base;
+      this.higherWeight = this.weight * BigInt(n) * defective / BigInt(c + 1);
+      this.weight = this.weight * BigInt(n) * sound / BigInt(n - c);
+    },
+  };
+}
+
+function lotAcceptanceCdf(population, defective) {
+  const sound = population - defective;
+  return {
+    denominator: 1n,
+    accepted: 1n,
+    weight: 1n,
+    advance(n, c) {
+      const available = BigInt(population - n + 1);
+      const remainingDefective = BigInt(defective - c);
+      // Each n-item subset can be reached from n distinct (n-1)-item subsets.
+      this.accepted = (this.accepted * available - this.weight * remainingDefective) / BigInt(n);
+      this.denominator = this.denominator * available / BigInt(n);
+      this.higherWeight = this.weight * remainingDefective / BigInt(c + 1);
+      this.weight = this.weight * BigInt(sound - (n - 1 - c)) / BigInt(n - c);
+    },
+  };
+}
+
+function raiseAcceptanceCutoff(cdf) {
+  cdf.weight = cdf.higherWeight;
+  cdf.accepted += cdf.weight;
+}
+
+/** Find the smallest single-sampling plan. Accept when the defective count is at most c. */
+export function planAcceptanceSampling({
+  populationSize, aql, ltpd, alpha = DEFAULT_ACCEPTANCE_ALPHA, beta = DEFAULT_ACCEPTANCE_BETA,
+  maxSampleSize = MAX_ACCEPTANCE_SAMPLE_SIZE,
+}) {
+  const lotSize = typeof populationSize === "string" && /^\d{1,3}(,\d{3})+$/.test(populationSize.trim())
+    ? populationSize.replaceAll(",", "") : populationSize;
+  const population = lotSize == null ? null
+    : integer(lotSize, "populationSize", "Lot size", 1, MAX_POPULATION_SIZE);
+  const maxN = Math.min(population ?? MAX_ACCEPTANCE_SAMPLE_SIZE,
+    integer(maxSampleSize, "maxSampleSize", "Maximum sample size", 1, MAX_ACCEPTANCE_SAMPLE_SIZE));
+  const acceptable = decimal(aql, "aql", "AQL");
+  const intolerable = decimal(ltpd, "ltpd", "LTPD");
+  if (compare(acceptable, intolerable) >= 0n) {
+    throw inputError("ltpd", "LTPD must be greater than AQL.");
+  }
+  const producerLimit = acceptanceRisk(alpha, "alpha", "Producer risk");
+  const consumerLimit = acceptanceRisk(beta, "beta", "Consumer risk");
+
+  const finiteLot = population !== null;
+  let atAql = acceptable;
+  let atLtpd = intolerable;
+  let midpoint = {
+    numerator: acceptable.numerator * intolerable.denominator + intolerable.numerator * acceptable.denominator,
+    denominator: 2n * acceptable.denominator * intolerable.denominator,
+  };
+  if (finiteLot) {
+    // The nearest attainable rates in the two protected quality ranges.
+    const size = BigInt(population);
+    atAql = Number(size * acceptable.numerator / acceptable.denominator);
+    atLtpd = Number((size * intolerable.numerator + intolerable.denominator - 1n) / intolerable.denominator);
+    midpoint = Math.floor((atAql + atLtpd) / 2);
+  }
+
+  const good = finiteLot ? lotAcceptanceCdf(population, atAql) : binomialAcceptanceCdf(atAql);
+  const bad = finiteLot ? lotAcceptanceCdf(population, atLtpd) : binomialAcceptanceCdf(atLtpd);
+  let c = 0;
+  for (let n = 1; n <= maxN; ++n) {
+    good.advance(n, c);
+    bad.advance(n, c);
+    let rejected = good.denominator - good.accepted;
+    // The smallest producer-feasible cutoff stays put or rises by one when
+    // one item is added. Larger cutoffs only increase the consumer risk.
+    if (rejected * producerLimit.denominator > producerLimit.numerator * good.denominator) {
+      ++c;
+      raiseAcceptanceCutoff(good);
+      raiseAcceptanceCutoff(bad);
+      rejected = good.denominator - good.accepted;
+    }
+    if (bad.accepted * consumerLimit.denominator > consumerLimit.numerator * bad.denominator) continue;
+
+    const points = [["AQL", atAql, good], ["LTPD", atLtpd, bad]];
+    if (midpoint !== atAql) {
+      const mass = finiteLot ? hypergeometric(n, population, midpoint, good.denominator) : binomial(n, midpoint);
+      const accepted = mass.denominator - upperTail(c + 1, mass);
+      points.splice(1, 0, ["Midpoint", midpoint, { accepted, denominator: mass.denominator }]);
+    }
+    const oc = points.map(([point, value, { accepted, denominator }]) => {
+      const acceptanceProbability = asNumber(accepted, denominator);
+      return finiteLot
+        ? { point, defectiveCount: value, defectiveFraction: value / population, acceptanceProbability }
+        : { point, defectiveFraction: asNumber(value.numerator, value.denominator), acceptanceProbability };
+    });
+    return {
+      populationSize: population,
+      maxSampleSize: maxN,
+      plan: {
+        sampleSize: n,
+        acceptanceNumber: c,
+        producerRisk: asNumber(rejected, good.denominator),
+        consumerRisk: asNumber(bad.accepted, bad.denominator),
+        oc,
+      },
+    };
+  }
+  return { populationSize: population, maxSampleSize: maxN, plan: null };
 }

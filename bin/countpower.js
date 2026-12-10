@@ -2,10 +2,12 @@
 import { parseArgs } from "node:util";
 import { serializeDesignCsv } from "../site/design-csv.js";
 import { analyzeDesign, MAX_SAMPLE_SIZE } from "../site/power.js";
+import { runAcceptance } from "./acceptance.js";
 
 const usage = `Usage:
   countpower binomial --p0 0.20 --p1 0.40 [options]
   countpower lot --size 120 --k0 12 --k1 24 [options]
+  countpower acceptance --help
 
 binomial   independent trials; p0 is the null rate, p1 the rate to detect
 lot        sampling without replacement from a lot of --size items;
@@ -104,12 +106,17 @@ function summary(settings, design) {
   return lines.join("\n");
 }
 
-const { settings, csv } = readSettings(process.argv.slice(2));
-let design;
-try {
-  design = analyzeDesign(settings, { includeAlphaComparison: csv });
-} catch (error) {
-  fail(error.message);
+const [command, ...args] = process.argv.slice(2);
+if (command === "acceptance") {
+  process.exitCode = runAcceptance(args);
+} else {
+  const { settings, csv } = readSettings(process.argv.slice(2));
+  let design;
+  try {
+    design = analyzeDesign(settings, { includeAlphaComparison: csv });
+  } catch (error) {
+    fail(error.message);
+  }
+  if (csv) process.stdout.write(serializeDesignCsv(settings, design));
+  else console.log(summary(settings, design));
 }
-if (csv) process.stdout.write(serializeDesignCsv(settings, design));
-else console.log(summary(settings, design));
