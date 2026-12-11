@@ -113,6 +113,62 @@ test("a fixed lot quota reports its own power rather than an earlier qualifying 
   assert.match(capped.stdout, /^Target power met\. Sample size: 47\./);
 });
 
+test("a fixed binomial review quota reports the booked sample and verdict", () => {
+  const trial = ["binomial", "--p0", "30%", "--p1", "20%"];
+  const fixed = run(...trial, "--sample-size", "120");
+  assert.equal(fixed.status, 1, fixed.stderr);
+  assert.equal(fixed.stderr, "");
+  assert.match(fixed.stdout, /^Fixed sample size: 120\. Target power not met\./);
+  assert.match(fixed.stdout, /27 or fewer occurrences of the counted event/);
+  assert.match(fixed.stdout, /Power: 0\.790211 .*Attained significance level: 0\.0424797/);
+
+  const capped = run(...trial, "--max", "120");
+  assert.equal(capped.status, 0, capped.stderr);
+  assert.match(capped.stdout, /^Target power met\. Sample size: 119\./);
+});
+
+test("fixed binomial quotas keep exact one-trial decisions and direct readers to a valid audit", () => {
+  const trial = ["binomial", "--p0", "95%", "--p1", "20%"];
+  const exact = run(...trial, "--sample-size", "1", "--per-week", "1");
+  assert.equal(exact.status, 0, exact.stderr);
+  assert.match(exact.stdout, /^Fixed sample size: 1\. Target power met\./);
+  assert.match(exact.stdout, /0 or fewer occurrences of the counted event/);
+  assert.match(exact.stdout, /Power: 0\.8 .*Attained significance level: 0\.05 /);
+  assert.match(exact.stdout, /Estimated enrollment: 1 week at 1 trial per week\./);
+  assert.match(exact.stdout, /Use --max 1 --csv in place of --sample-size and --per-week for results by sample size\./);
+
+  const audit = run(...trial, "--max", "1", "--csv");
+  assert.equal(audit.status, 0, audit.stderr);
+  assert.match(audit.stdout, /,1,1,0,<=,0\.05,0\.8,true,/);
+
+  const noCutoff = run("binomial", "--p0", "30%", "--p1", "20%", "--sample-size", "1");
+  assert.equal(noCutoff.status, 1, noCutoff.stderr);
+  assert.match(noCutoff.stdout, /No count in a sample of this size rejects the null\./);
+  assert.match(noCutoff.stdout, /Power: 0 .*Attained significance level: 0 /);
+
+  const ceiling = run("binomial", "--p0", "0%", "--p1", "100%", "--power", "100%", "--sample-size", "500.000");
+  assert.equal(ceiling.status, 0, ceiling.stderr);
+  assert.match(ceiling.stdout, /^Fixed sample size: 500\. Target power met\./);
+  assert.match(ceiling.stdout, /Power: 1 .*Attained significance level: 0 /);
+});
+
+test("fixed binomial quotas reject inexact counts and conflicting output modes", () => {
+  const trial = ["binomial", "--p0", "30%", "--p1", "20%"];
+  const range = /--sample-size: Sample size must be an integer from 1 to 500/;
+  for (const [args, error] of [
+    ...["", "120,0", "120.0000000000000001", "501"].map((count) => [["--sample-size", count], range]),
+    [["--sample-size", "120", "--max", "120"], /Use --sample-size or --max/],
+    [["--sample-size", "120", "--csv"], /available in the binomial text summary/],
+    [["--sample-size", "120", "--design-csv"], /available in the binomial text summary/],
+  ]) {
+    const { status, stdout, stderr } = run(...trial, ...args);
+    assert.equal(status, 2, stderr);
+    assert.equal(stdout, "");
+    assert.match(stderr, error);
+    assert.doesNotMatch(stderr, /node:internal/);
+  }
+});
+
 test("fixed lot quotas handle one draw and a complete lower-tail census", () => {
   const one = run("lot", "--size", "4", "--k0", "1", "--k1", "3", "--alpha", "25%", "--power", "75%",
     "--sample-size", "1");
@@ -134,13 +190,14 @@ test("fixed lot quotas handle one draw and a complete lower-tail census", () => 
 
 test("fixed lot quotas reject bad counts and conflicting settings", () => {
   const lot = ["lot", "--size", "120", "--k0", "12", "--k1", "24"];
+  const saved = fileURLToPath(new URL("../examples/custom-design.json", import.meta.url));
   const range = /--sample-size: Sample size must be an integer from 1 to 120/;
   for (const [args, error] of [
     ...["", "49,0", "49.0000000000000001", "121"].map((count) => [[...lot, "--sample-size", count], range]),
     [[...lot, "--sample-size", "49", "--max", "49"], /Use --sample-size or --max/],
     [[...lot, "--sample-size", "49", "--csv"], /available in the lot text summary/],
     [[...lot, "--sample-size", "49", "--design-csv"], /available in the lot text summary/],
-    [["binomial", "--p0", "0.20", "--p1", "0.40", "--sample-size", "49"], /Use --sample-size with lot/],
+    [["--input", saved, "--sample-size", "49"], /Use --sample-size with binomial or lot and explicit test parameters/],
   ]) {
     const { status, stdout, stderr } = run(...args);
     assert.equal(status, 2, stderr);

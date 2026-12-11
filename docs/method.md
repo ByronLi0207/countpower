@@ -256,7 +256,7 @@ Use --max 49 --csv in place of --sample-size for results by sample size.
 | `--alpha` | significance level | 0.05 |
 | `--power` | target power | 0.80 |
 | `--max` | largest sample size to check | 500, or the lot size if smaller |
-| `--sample-size` | evaluate exactly this many draws in the lot text summary | |
+| `--sample-size` | evaluate exactly this many trials or draws in the text summary | |
 | `--csv` | write all results by sample size to standard output | |
 | `--design-csv` | write the selected result to standard output as one CSV data row | |
 | `--input` | read design JSON from a file or use `-` for standard input | |
@@ -298,6 +298,23 @@ Binomial model with null boundary p0 = 0.245 and planning alternative p1 = 0.145
 Power: 0.805645 (target 0.8). Attained significance level: 0.0477591 (limit 0.05).
 Estimated enrollment: 3 weeks at 45 trials per week.
 Use --csv without --per-week for results by sample size.
+```
+
+Use `--sample-size` with explicit binomial parameters to check a booked review
+quota, such as 120 support accounts with a seven-day repeat-contact boundary of
+30% and a planning rate of 20%. Exit status 1 means the quota misses the
+target power.
+
+```sh
+node bin/countpower.js binomial --p0 '30%' --p1 '20%' --sample-size 120
+```
+
+```text
+Fixed sample size: 120. Target power not met.
+Reject the null if the sample has 27 or fewer occurrences of the counted event.
+Binomial model with null boundary p0 = 0.3 and planning alternative p1 = 0.2.
+Power: 0.790211 (target 0.80). Attained significance level: 0.0424797 (limit 0.05).
+Use --max 120 --csv in place of --sample-size for results by sample size.
 ```
 
 ## Set a rule for one lot
@@ -422,6 +439,26 @@ node bin/countpower.js acceptance --input accessibility-policy.csv --csv
 ```csv
 status,part,lot_id,input_line,lot_size,sample_size,acceptance_number,aql_defective_count,producer_risk,ltpd_defective_count,consumer_risk
 met,"Navigation, e-book",,2,,194,5,,0.013991850708205357,,0.0741384132000683
+```
+
+For a UTF-8 tab-separated export, use `--tsv` with `--input` or `--input -`.
+Use the same headers and decimal formats, quote text containing tabs or line breaks,
+and double quotes inside quoted fields. The `--csv` option writes comma-separated results.
+
+Run this example from the clone to prepare two label lots for a weekly purchase-order review.
+
+```sh
+printf '%b\n' \
+  'Part\tLot Number\tReceived Qty\tAQL %\tLTPD %\tPO Number\tSupplier' \
+  'Berry label, 170 g\t000240\t240\t0.65\t6.5%\t00080211\tSupplier 004' \
+  'Salad sleeve, 350 g\t000800\t800\t0.5\t2%\t00080213\tSupplier 008' > label-receipts.tsv
+node bin/countpower.js acceptance --input label-receipts.tsv --tsv --received-qty --max 75 --csv
+```
+
+```csv
+status,part,lot_id,input_line,lot_size,sample_size,acceptance_number,aql_defective_count,producer_risk,ltpd_defective_count,consumer_risk,PO Number,Supplier
+met,"Berry label, 170 g",000240,2,240,53,1,1,0,16,0.09427774043256792,00080211,Supplier 004
+infeasible,"Salad sleeve, 350 g",000800,3,800,,,4,,16,,00080213,Supplier 008
 ```
 
 ### Read lots from standard input
@@ -672,10 +709,12 @@ Archive last week's CSV first if the query reads a fixed path.
 ### Plan staffing by day and dock
 
 Give each lot a `Receipt Date`, `Receiving Dock` and `Check (s/pc)`.
+Use `Receiving Date` only if the `Receipt Date` header is absent.
 Use dates such as `2026-12-07`, `2026/12/7` or `12/7/2026`. When the year
 comes last, the month comes first, so `7/12/2026` means July 12. Month-first
-dates also take hyphens. Convert day-first exports to `YYYY-MM-DD` before
-importing. Put minutes per lot in `Setup (min/lot)` when
+dates also take hyphens. For a day-first export, pass `--date-order day-first`
+or use `YYYY-MM-DD` in the source. `--date-order month-first` explicitly
+selects the default order. Put minutes per lot in `Setup (min/lot)` when
 available. Missing setup time counts as zero. The report adds up check and
 setup time for ready lots and lists held lots separately.
 
@@ -691,6 +730,26 @@ node bin/countpower.js acceptance --input examples/receiving-schedule.csv --max 
 | 2026-12-08 | Dock B | 189 | 3.19 | 0.28 | 0 |
 
 Use a `.csv` path to load the summary in a spreadsheet.
+
+Save this sample depot export as `depot-receipts.csv`.
+
+```csv
+Receipt Line,Received Quantity [EA],AQL,LTPD,Receipt Date,Receiving Dock,Check (s/pc),Setup (min/lot)
+RAIL-0701,265,1%,5%,07/12/2026,Bay 2,42,6
+RAIL-0702,400,0.5%,2%,07/12/2026,Bay 3,49,7
+RAIL-0801,315,1%,6%,08/12/2026,Bay 2,48,5
+```
+
+```sh
+node bin/countpower.js acceptance --input depot-receipts.csv --max 150 --daily-dock-summary staffing.csv --date-order day-first
+```
+
+```csv
+Receipt Date,Receiving Dock,Sample (pcs),Check Time (hours),Setup Time (hours),Lots on Hold
+2026-12-07,Bay 2,89,1.04,0.10,0
+2026-12-07,Bay 3,0,0.00,0.00,1
+2026-12-08,Bay 2,80,1.07,0.08,0
+```
 
 ### Send work orders by dock
 

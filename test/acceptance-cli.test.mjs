@@ -152,6 +152,81 @@ test("a repeated near-cap policy retains each line and the batch exit status", (
   assert.match(stdout, /^Plan meets both risk limits \(CSV line 122\)\.\nSample 132 items\. Accept the lot if at most 3 sampled items are defective\.$/m);
 });
 
+test("acceptance reads the weekly label TSV and exports the same purchase-order plans as CSV", () => {
+  const tsv = [
+    "Part\tLot Number\tReceived Qty\tAQL %\tLTPD %\tPO Number\tSupplier",
+    "Berry label, 170 g\t000240\t240\t0.65\t6.5%\t00080211\tSupplier 004",
+    "Salad sleeve, 350 g\t000800\t800\t0.5\t2%\t00080213\tSupplier 008",
+    "",
+  ].join("\r\n");
+  const csv = [
+    "Part,Lot Number,Received Qty,AQL %,LTPD %,PO Number,Supplier",
+    '"Berry label, 170 g",000240,240,0.65,6.5%,00080211,Supplier 004',
+    '"Salad sleeve, 350 g",000800,800,0.5,2%,00080213,Supplier 008',
+    "",
+  ].join("\r\n");
+  const args = ["--received-qty", "--max", "75"];
+  const baseline = runInput(csv, ...args);
+  const actual = runInput(tsv, "--tsv", ...args);
+  assert.equal(baseline.status, 1, baseline.stderr);
+  assert.equal(actual.status, 1, actual.stderr);
+  assert.equal(actual.stdout, baseline.stdout);
+  assert.equal(actual.stderr, baseline.stderr);
+  assert.match(actual.stdout, /^met,"Berry label, 170 g",000240,2,240,53,1,1,0,16,[^,]+,00080211,Supplier 004$/m);
+  assert.match(actual.stdout, /^infeasible,"Salad sleeve, 350 g",000800,3,800,,,4,,16,,00080213,Supplier 008$/m);
+});
+
+test("acceptance TSV preserves quoted tabs, physical lines and empty fields with exact headers", () => {
+  const input = "\uFEFFPart\tItem\tSupplier\tLot Size\tReceived Qty\tAQL\tAQL %\tLTPD\talpha\tConsumer Risk %\r\n"
+    + '\tignored\t"Label – North\tRow 1\r\n""Lot"""\t31\tignored\t.01\tignored\t.05\t\t';
+  const { status, stdout, stderr } = runInput(input, "--tsv", "--received-qty");
+  assert.equal(status, 0, stderr);
+  assert.equal(stdout, `${csvHeader},Supplier\r\nmet,,,2,31,21,0,0,0,2,0.0967741935483871,"Label – North\tRow 1\r\n""Lot"""\r\n`);
+  assert.match(stderr, /AQL="AQL", LTPD="LTPD", alpha="alpha", beta="Consumer Risk %", lot size="Lot Size", part="Part"/);
+});
+
+test("acceptance TSV locates decimal commas, competing aliases and empty tab rows", () => {
+  for (const [input, error] of [
+    ["\uFEFFAQL %\tLTPD %\tLot Size\r\n1\t5,0\t31\r\n",
+      /TSV line 2, column 2 \(ltpd\):.*Use a decimal point/],
+    ["AQL %\tAQL%\tLTPD %\r\n1\t0.5\t5\r\n",
+      /TSV line 1, column 2 \(aql\): Duplicate header/],
+    ["Lot Size\tAQL\tLTPD\r\n31\t.01\t.05\r\n\t\t",
+      /TSV line 3, column 2 \(aql\): Enter a decimal fraction/],
+    ["AQL\tLTPD\r\n.01\t.05\textra",
+      /TSV line 2, column 3: Unexpected field.*Quote values that contain tabs/],
+  ]) {
+    const { status, stdout, stderr } = runInput(input, "--tsv");
+    assert.equal(status, 2, stderr);
+    assert.equal(stdout, "");
+    assert.match(stderr, error);
+  }
+});
+
+test("acceptance TSV sign-off uses the same plan and row identifiers as CSV", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "countpower-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const input = join(dir, "receipts.tsv");
+  const output = join(dir, "signoff.csv");
+  const csvInput = join(dir, "receipts.csv");
+  const csvOutput = join(dir, "signoff-from-csv.csv");
+  writeFileSync(input, "Inspection Lot\tPart\tLot Size\tAQL\tLTPD\tPO Number\r\n000031\tLabel, 170 g\t31\t.01\t.05\t000421\r\n");
+  writeFileSync(csvInput, 'Inspection Lot,Part,Lot Size,AQL,LTPD,PO Number\r\n000031,"Label, 170 g",31,.01,.05,000421\r\n');
+  const actual = run("--input", input, "--tsv", "--signoff", output);
+  assert.equal(actual.status, 0, actual.stderr);
+  assert.match(actual.stdout, /^1 lot ready\. 0 lots on hold\. Sample 21 pcs from ready lots\./);
+  const fromCsv = run("--input", csvInput, "--signoff", csvOutput);
+  assert.equal(fromCsv.status, 0, fromCsv.stderr);
+  const signoff = readFileSync(output, "utf8");
+  assert.equal(signoff, readFileSync(csvOutput, "utf8"));
+  assert.match(signoff, /^000031,,000421,,,,"Label, 170 g",,31,\.01,\.05,0\.05,0\.10,Ready,21,0,/m);
+
+  const noInput = run("--tsv", "--aql", ".01", "--ltpd", ".05");
+  assert.equal(noInput.status, 2, noInput.stderr);
+  assert.equal(noInput.stdout, "");
+  assert.match(noInput.stderr, /Use --tsv with --input/);
+});
+
 test("an unreadable CSV names the path and how to correct it", () => {
   const missing = `${example}.missing`;
   const result = run("--input", missing);

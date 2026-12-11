@@ -46,8 +46,7 @@ const csvHeaders = [
   "aql_defective_count", "producer_risk", "ltpd_defective_count", "consumer_risk",
 ];
 
-function readRecord(text, cursor, csvError, headers = []) {
-  const blank = /[^\S\r\n]*(?:\r\n|[\r\n]|$)/y;
+function readRecord(text, cursor, csvError, { delimiter, blank, field }, headers = []) {
   blank.lastIndex = cursor.position;
   while (cursor.position < text.length && blank.test(text)) {
     cursor.position = blank.lastIndex;
@@ -57,7 +56,6 @@ function readRecord(text, cursor, csvError, headers = []) {
 
   const line = cursor.line;
   // Match at the next field. Only quoted fields can span physical lines.
-  const field = /(?:[ \t]*"((?:[^"]|"")*)"[ \t]*|([^",\r\n]*))(?=,|[\r\n]|$)/y;
   field.lastIndex = cursor.position;
   const fields = [];
   while (true) {
@@ -70,7 +68,7 @@ function readRecord(text, cursor, csvError, headers = []) {
     fields.push({ value: quoted?.replaceAll('""', '"') ?? unquoted, line: cursor.line });
     cursor.line += quoted?.match(/\r\n|[\r\n]/g)?.length ?? 0;
     cursor.position = field.lastIndex;
-    if (text[cursor.position] === ",") {
+    if (text[cursor.position] === delimiter) {
       ++field.lastIndex;
       continue;
     }
@@ -97,7 +95,7 @@ function receiptDay(value, order = "month-first") {
   if (Number.isFinite(date.getTime()) && date.toISOString().startsWith(`${iso}T`)) return iso;
 }
 
-function workOrderReceiptDay(value, order, error) {
+function reportReceiptDay(value, order, error) {
   const day = receiptDay(value, order);
   if (order !== undefined) {
     if (day !== undefined) return day;
@@ -118,7 +116,7 @@ function workOrderReceiptDay(value, order, error) {
 
 export function parseAcceptanceCsv(text, source = "CSV", {
   handoff = false, dockSummary = false, signoff = false, dailyDockSummary = false, dockWorkOrders = false, dateOrder,
-  percent = false, receivedQty = false,
+  percent = false, receivedQty = false, tsv = false,
 } = {}) {
   function csvError(line, column, message, header) {
     const label = header && (handoff || header === "lot_id" || Object.hasOwn(planFields, header)) ? ` (${header})` : "";
@@ -148,7 +146,17 @@ export function parseAcceptanceCsv(text, source = "CSV", {
   if (dockWorkOrders) requiredColumns.push(...workOrderColumns);
   text = text.replace(/^\uFEFF/, "");
   const cursor = { position: 0, line: 1 };
-  const headerRecord = readRecord(text, cursor, csvError);
+  const delimiter = tsv ? "\t" : ",";
+  const padding = tsv ? " " : " \t";
+  const format = {
+    delimiter,
+    // In TSV, a line containing tabs represents fields even when all are empty.
+    blank: tsv ? /[^\S\t\r\n]*(?:\r\n|[\r\n]|$)/y : /[^\S\r\n]*(?:\r\n|[\r\n]|$)/y,
+    field: new RegExp(
+      String.raw`(?:[${padding}]*"((?:[^"]|"")*)"[${padding}]*|([^"${delimiter}\r\n]*))(?=${delimiter}|[\r\n]|$)`, "y",
+    ),
+  };
+  const headerRecord = readRecord(text, cursor, csvError, format);
   if (!headerRecord) {
     const names = requiredColumns.map(([, name]) => JSON.stringify(name)).join(", ");
     throw csvError(1, 1, `Expected a header row. Add the required columns ${names}.`);
@@ -170,10 +178,11 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     if (!handoff && receivingMetadata.has(normalized)) return normalized;
     if (checkTimeRequired && normalized === "check_(s/pc)") return "check_seconds";
     if (dailyDockSummary && normalized === "setup_(min/lot)") return "setup_minutes";
-    const erpAlias = receivedQty && normalized === "received_qty" ? "lot_size"
-      : normalized === "item" ? "part" : percentAliases.get(normalized);
-    if (erpAlias !== undefined || (lotNumberIsFallback && normalized === "lot_number")) {
-      fallbackAliases.set(index, erpAlias ?? "lot_id");
+    const dateAlias = dailyDockSummary && normalized === "receiving_date" ? "receipt_date" : undefined;
+    const exportAlias = receivedQty && normalized === "received_qty" ? "lot_size"
+      : normalized === "item" ? "part" : percentAliases.get(normalized) ?? dateAlias;
+    if (exportAlias !== undefined || (lotNumberIsFallback && normalized === "lot_number")) {
+      fallbackAliases.set(index, exportAlias ?? "lot_id");
       return header;
     }
     const alias = receivingAliases.get(normalized);
@@ -249,7 +258,8 @@ export function parseAcceptanceCsv(text, source = "CSV", {
   const setupColumn = headerColumns.get("setup_minutes");
   const records = [];
   const lotIdLines = new Map();
-  for (let row = readRecord(text, cursor, csvError, headers); row; row = readRecord(text, cursor, csvError, headers)) {
+  for (let row = readRecord(text, cursor, csvError, format, headers); row;
+    row = readRecord(text, cursor, csvError, format, headers)) {
     const { line, endLine, fields } = row;
     if (fields.length < headers.length) {
       throw csvError(endLine, fields.length + 1,
@@ -257,7 +267,7 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     }
     if (fields.length > headers.length) {
       throw csvError(fields[headers.length].line, headers.length + 1,
-        "Unexpected field. Quote values that contain commas or remove the extra field.");
+        `Unexpected field. Quote values that contain ${tsv ? "tabs" : "commas"} or remove the extra field.`);
     }
     const settings = {};
     let fieldLines;
@@ -341,10 +351,10 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     if (dailyDockSummary || (dockWorkOrders && dateColumn !== undefined)) {
       const date = fields[dateColumn - 1];
       const value = date.value.trim();
-      if (dockWorkOrders) {
-        record.receiptDay = workOrderReceiptDay(value, dateOrder,
+      if (dockWorkOrders || dateOrder !== undefined) {
+        record.receiptDay = reportReceiptDay(value, dateOrder,
           (message) => csvError(date.line, dateColumn, message, dateHeader));
-        record.receiptDateHeader = dateHeader;
+        if (dockWorkOrders) record.receiptDateHeader = dateHeader;
       } else {
         record.receiptDay = receiptDay(value);
       }

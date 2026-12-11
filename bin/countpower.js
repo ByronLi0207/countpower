@@ -26,7 +26,7 @@ Options:
   --alpha <a>   significance level (default 0.05)
   --power <b>   target power (default 0.80)
   --max <n>     largest sample size to check (up to ${MAX_SAMPLE_SIZE}, or the lot size if smaller)
-  --sample-size <n>  evaluate exactly n draws in the lot text summary
+  --sample-size <n>  evaluate exactly n trials or draws in the text summary
   --input       read design JSON from a file or use - for standard input
   --csv         print one row per sample size as CSV
   --design-csv  print only the selected design row as CSV
@@ -110,11 +110,15 @@ function readSettings(argv) {
   }
   const designCsv = values["design-csv"];
   if (values.csv && designCsv) fail("Choose either --csv or --design-csv.");
-  const fixedSize = values["sample-size"] !== undefined;
+  const [model] = positionals;
+  const fixedSampleSize = values["sample-size"];
+  const fixedSize = fixedSampleSize !== undefined;
   if (fixedSize) {
-    if (positionals[0] !== "lot" || values.input !== undefined) fail("Use --sample-size with lot and its test parameters.");
+    if ((model !== "binomial" && model !== "lot") || values.input !== undefined) {
+      fail("Use --sample-size with binomial or lot and explicit test parameters.");
+    }
     if (values.max !== undefined) fail("Use --sample-size or --max, or omit both.");
-    if (values.csv || designCsv) fail("--sample-size is available in the lot text summary.");
+    if (values.csv || designCsv) fail(`--sample-size is available in the ${model} text summary.`);
   }
   const weeklyVolume = values["per-week"]?.trim();
   const perWeek = weeklyVolume === undefined ? undefined : Number(weeklyVolume);
@@ -135,7 +139,6 @@ function readSettings(argv) {
     return { ...output, settings: readSavedSettings(values.input[0]) };
   }
   if (positionals.length === 0) fail("Choose binomial or lot, or pass a saved JSON file to --input.");
-  const [model] = positionals;
   if (positionals.length > 1) fail(`Unexpected argument "${positionals[1]}".`);
   const otherModelOptions = model === "binomial" ? ["size", "k0", "k1"]
     : model === "lot" ? ["p0", "p1"] : [];
@@ -155,7 +158,7 @@ function readSettings(argv) {
         model: "binomial",
         direction: Number(alternativeValue) > Number(nullValue) ? "greater" : "less",
         nullValue, alternativeValue, ...common,
-        maxSampleSize: Number(values.max ?? MAX_SAMPLE_SIZE),
+        maxSampleSize: fixedSize ? parseWholeCount(fixedSampleSize) : Number(values.max ?? MAX_SAMPLE_SIZE),
       },
     };
   }
@@ -163,7 +166,7 @@ function readSettings(argv) {
     const populationSize = parseWholeCount(required(values, "size"));
     const nullValue = parseWholeCount(required(values, "k0"));
     const alternativeValue = parseWholeCount(required(values, "k1"));
-    const max = values["sample-size"] ?? values.max;
+    const max = fixedSampleSize ?? values.max;
     return {
       ...output,
       settings: {
@@ -219,7 +222,8 @@ function summary(settings, row, { perWeek, fixedSize }) {
     lines.push(`Estimated enrollment: ${weeks} ${weeks === 1 ? "week" : "weeks"} at ${perWeek} ${perWeek === 1 ? "trial" : "trials"} per week.`);
   }
   if (fixedSize) {
-    lines.push(`Use --max ${row.sampleSize} --csv in place of --sample-size for results by sample size.`);
+    const optionsToReplace = perWeek === undefined ? "--sample-size" : "--sample-size and --per-week";
+    lines.push(`Use --max ${row.sampleSize} --csv in place of ${optionsToReplace} for results by sample size.`);
   } else {
     lines.push(perWeek === undefined
       ? "Use --csv for results by sample size."

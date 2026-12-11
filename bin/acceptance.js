@@ -9,18 +9,19 @@ import { parseAcceptanceCsv, qualityFraction, serializeAcceptanceCsv } from "./a
 import { writeAcceptanceReports } from "./acceptance-handoff.js";
 
 const usage = `Usage:
-  countpower acceptance --input <file.csv> [--percent] [--received-qty] [--max <n>] [--csv] [--details]
+  countpower acceptance --input <file.csv|file.tsv|-> [--tsv] [--percent] [--received-qty] [--max <n>] [--csv] [--details]
   countpower acceptance --input <file.csv> [--max <n>] --handoff <file.csv|file.md>
   countpower acceptance --input <file.csv> [--max <n>] --dock-summary <file.csv|file.md>
   countpower acceptance --input <file.csv> [--max <n>] --handoff <file.csv|file.md> --dock-summary <file.csv|file.md>
   countpower acceptance --input <file.csv> [--max <n>] --signoff <file.csv>
-  countpower acceptance --input <file.csv> [--max <n>] --daily-dock-summary <file.csv|file.md>
+  countpower acceptance --input <file.csv> [--max <n>] --daily-dock-summary <file.csv|file.md> [--date-order <month-first|day-first>]
   countpower acceptance --input <file.csv> [--max <n>] --dock-work-orders <file.md> [--date-order <month-first|day-first>]
   countpower acceptance --aql <p> --ltpd <p> [--percent] [--alpha <p>] [--beta <p>] [--size <N>] [--max <n>] [--csv] [--details]
 
 CSV headers: required aql and ltpd, optional alpha, beta, and lot_size (Lot Size).
 Omitted risks or blank CSV risk cells use alpha ${DEFAULT_ACCEPTANCE_ALPHA} and beta ${DEFAULT_ACCEPTANCE_BETA}.
 Use --input - to read CSV from standard input. Quote CSV fields that contain commas.
+Use --tsv for tab-separated UTF-8 input. --csv writes comma-separated output.
 A blank lot_size or omitted --size uses the binomial model.
 If a CSV row gives a Quantity, use Lot Size for the number of pieces in the lot.
 Use --received-qty to read Received Qty when Lot Size is absent.
@@ -48,6 +49,8 @@ Use both flags with different paths to write both reports from one plan.
 Use --signoff for a CSV with the same columns in every run.
 Use --daily-dock-summary to group check hours, setup hours, and held lots by
 Receipt Date and Receiving Dock. Setup (min/lot) is optional.
+Year-last dates default to month-first in a daily summary. Set --date-order
+to day-first for a day-first export.
 Use --dock-work-orders for a Markdown sheet grouped by Receipt Date and
 Receiving Dock. It also accepts Receiving Date, or Date if neither receipt
 date header is present. The output names the column used. Omit the date column
@@ -65,7 +68,7 @@ const reportExtensions = {
   handoff: "csv|md", "dock-summary": "csv|md", signoff: "csv", "daily-dock-summary": "csv|md", "dock-work-orders": "md",
 };
 
-function decodeCsv(bytes, source) {
+function decodeTable(bytes, source, format) {
   const contents = bytes.toString("utf8");
   if (isUtf8(bytes)) return contents;
 
@@ -79,11 +82,12 @@ function decodeCsv(bytes, source) {
   }
   const lines = bytes.toString("utf8", 0, offset).replace(/^\uFEFF/, "").split(/\r\n|[\r\n]/);
   const column = [...lines.at(-1)].length + 1;
-  throw new Error(`${source} line ${lines.length}, text column ${column}: Invalid UTF-8. Save the CSV as UTF-8 and retry.`);
+  throw new Error(`${source} line ${lines.length}, text column ${column}: Invalid UTF-8. Save the ${format} as UTF-8 and retry.`);
 }
 
-function readRecords(values, csvSource) {
+function readRecords(values, source, format) {
   if (values.input === undefined) {
+    if (values.tsv) throw new Error("Use --tsv with --input.");
     if (values["received-qty"]) throw new Error("Use --received-qty with --input.");
     for (const field of requiredFields) {
       if (values[field] === undefined) throw new Error(`--${field} is required.`);
@@ -97,28 +101,28 @@ function readRecords(values, csvSource) {
     return [{ settings }];
   }
   if ([...requiredFields, "alpha", "beta", "size"].some((field) => values[field] !== undefined)) {
-    throw new Error("Use --input with a CSV file or enter the plan parameters as flags.");
+    throw new Error(`Use --input with a ${format} file or enter the plan parameters as flags.`);
   }
   let bytes;
   try {
     bytes = readFileSync(values.input === "-" ? 0 : values.input);
   } catch (error) {
-    if (values.input === "-") throw new Error("Could not read standard input. Pipe in CSV text or pass a file to --input.");
-    const action = error.code === "EISDIR" ? "Pass the path to a CSV file." : "Check that the file exists and is readable.";
-    throw new Error(`Could not read CSV file ${JSON.stringify(values.input)}. ${action}`);
+    if (values.input === "-") throw new Error(`Could not read standard input. Pipe in ${format} text or pass a file to --input.`);
+    const action = error.code === "EISDIR" ? `Pass the path to a ${format} file.` : "Check that the file exists and is readable.";
+    throw new Error(`Could not read ${format} file ${JSON.stringify(values.input)}. ${action}`);
   }
   const dockSummary = values["dock-summary"] !== undefined;
   const signoff = values.signoff !== undefined;
   const dailyDockSummary = values["daily-dock-summary"] !== undefined;
   const dockWorkOrders = values["dock-work-orders"] !== undefined;
-  return parseAcceptanceCsv(decodeCsv(bytes, csvSource), csvSource, {
+  return parseAcceptanceCsv(decodeTable(bytes, source, format), source, {
     handoff: values.handoff !== undefined || dockSummary || signoff || dailyDockSummary || dockWorkOrders,
     dockSummary, signoff, dailyDockSummary, dockWorkOrders, dateOrder: values["date-order"],
-    percent: values.percent, receivedQty: values["received-qty"],
+    percent: values.percent, receivedQty: values["received-qty"], tsv: values.tsv,
   });
 }
 
-function solve(record, maxSampleSize, csvSource) {
+function solve(record, maxSampleSize, source) {
   try {
     return planAcceptanceSampling({ ...record.settings, maxSampleSize });
   } catch (error) {
@@ -127,7 +131,7 @@ function solve(record, maxSampleSize, csvSource) {
     if (column !== undefined) {
       const header = field === "populationSize" ? "lot_size" : field;
       const line = record.fieldLines?.[field] ?? record.line;
-      throw new Error(`${csvSource} line ${line}, column ${column} (${header}): ${error.message}`);
+      throw new Error(`${source} line ${line}, column ${column} (${header}): ${error.message}`);
     }
     if (field) throw new Error(`--${flags[field] ?? field}: ${error.message}`);
     throw error;
@@ -155,9 +159,9 @@ function riskPoint({ defectiveCount, defectiveFraction }, populationSize) {
   return populationSize === null ? `${percent} defective` : `${defectiveCount}/${populationSize} defective, ${percent}`;
 }
 
-function summary({ line, settings }, { populationSize, maxSampleSize, plan }, details) {
+function summary({ line, settings }, { populationSize, maxSampleSize, plan }, details, format) {
   const finiteLot = populationSize !== null;
-  const source = line === undefined ? "" : ` (CSV line ${line})`;
+  const source = line === undefined ? "" : ` (${format} line ${line})`;
   const lines = [];
   if (plan === null) {
     lines.push(`No plan up to sample size ${maxSampleSize} meets both risk limits${source}.`);
@@ -201,7 +205,7 @@ export function runAcceptance(args) {
       alpha: { type: "string" }, beta: { type: "string" },
       size: { type: "string" }, max: { type: "string" },
       input: { type: "string" }, csv: { type: "boolean" }, details: { type: "boolean" }, help: { type: "boolean" },
-      percent: { type: "boolean" }, "received-qty": { type: "boolean" },
+      percent: { type: "boolean" }, "received-qty": { type: "boolean" }, tsv: { type: "boolean" },
       handoff: { type: "string" },
       "dock-summary": { type: "string" },
       signoff: { type: "string" },
@@ -221,7 +225,9 @@ export function runAcceptance(args) {
     }
     const dateOrder = values["date-order"];
     if (dateOrder !== undefined) {
-      if (values["dock-work-orders"] === undefined) throw new Error("Use --date-order with --dock-work-orders.");
+      if (values["dock-work-orders"] === undefined && values["daily-dock-summary"] === undefined) {
+        throw new Error("Use --date-order with --dock-work-orders or --daily-dock-summary.");
+      }
       if (dateOrder !== "month-first" && dateOrder !== "day-first") {
         throw new Error("Use --date-order month-first or --date-order day-first.");
       }
@@ -243,24 +249,25 @@ export function runAcceptance(args) {
       usedPaths.set(absolute, flag);
       destinations[flag] = path;
     }
-    let csvSource = "CSV";
+    const format = values.tsv ? "TSV" : "CSV";
+    let tableSource = format;
     if (values.input !== undefined) {
       const source = values.input === "-" ? "standard input" : JSON.stringify(values.input);
-      csvSource = `${source}, CSV`;
+      tableSource = `${source}, ${format}`;
     }
     const cachedPlans = new Map();
     const showMinimum = values.handoff !== undefined || values.signoff !== undefined;
-    const reports = readRecords(values, csvSource).map((record) => {
+    const reports = readRecords(values, tableSource, format).map((record) => {
       const { aql, ltpd, populationSize, alpha = DEFAULT_ACCEPTANCE_ALPHA, beta = DEFAULT_ACCEPTANCE_BETA } = record.settings;
       const resolved = { ...record, settings: { aql, ltpd, populationSize, alpha, beta } };
       // Rows can share a policy while retaining separate line numbers in the report.
       const key = JSON.stringify([aql, ltpd, populationSize, alpha, beta]);
       let plans = cachedPlans.get(key);
       if (plans === undefined) {
-        const result = solve(resolved, values.max, csvSource);
+        const result = solve(resolved, values.max, tableSource);
         const fullLimit = Math.min(result.populationSize ?? MAX_ACCEPTANCE_SAMPLE_SIZE, MAX_ACCEPTANCE_SAMPLE_SIZE);
         const expanded = showMinimum && result.plan === null && result.maxSampleSize < fullLimit
-          ? solve(resolved, undefined, csvSource) : result;
+          ? solve(resolved, undefined, tableSource) : result;
         plans = { result, expanded };
         if (cachedPlans.size === maxCachedPlans) cachedPlans.delete(cachedPlans.keys().next().value);
         cachedPlans.set(key, plans);
@@ -279,7 +286,7 @@ export function runAcceptance(args) {
     }
     if (values.csv) process.stdout.write(serializeAcceptanceCsv(reports));
     if (!values.csv || values.details) {
-      const text = reports.map(({ record, result }) => summary(record, result, values.details)).join("\n\n");
+      const text = reports.map(({ record, result }) => summary(record, result, values.details, format)).join("\n\n");
       if (values.csv) console.error(text);
       else console.log(text);
     }
