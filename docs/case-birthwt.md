@@ -4,12 +4,12 @@ The `birthwt` data frame in the R package MASS has 189 births recorded at
 a US medical center in 1986. Each row says whether the baby weighed under
 2.5 kg (`low`) and whether the mother smoked during pregnancy (`smoke`).
 
-A clinic analyst may ask how many births to a new group of mothers who
-smoke must be reviewed to show a low birth weight rate above the rate
-for mothers who do not smoke. In the data, 29 of 115 babies of
-non-smokers had low birth weight, and 30 of 74 babies of smokers did.
-Use the non-smoker rate as the null boundary and the smoker rate as the
-rate to detect.
+A clinic analyst wants to check whether the low birth weight rate among
+mothers who smoke exceeds a fixed historical benchmark. How many births
+should the analyst review? In the data, 29 of 115 babies of non-smokers
+had low birth weight, and 30 of 74 babies of smokers did. Set the benchmark
+at 0.252174, the historical non-smoker estimate, and use 0.405405, the
+historical smoker estimate, as the rate to detect.
 
 Source: MASS 7.3-65, shipped with R 4.5.2, read 2026-12-11. The package
 is GPL-2 or GPL-3, and its help page `?MASS::birthwt` cites the original
@@ -32,10 +32,10 @@ Power: 0.817226 (target 0.80). Attained significance level: 0.0496008 (limit 0.0
 Use --csv for results by sample size.
 ```
 
-Review 59 births and count those under 2.5 kg. A count of 21 or more is
-evidence that the rate is above 0.252174. If the true rate is the smoker
-rate, the plan finds this 81.7% of the time. At the non-smoker rate, the
-chance of a false claim is 4.96%.
+Review 59 births and count those under 2.5 kg. A count of 21 or more
+flags a rate above the benchmark. If the true rate is at or below
+0.252174, the maximum false-alarm probability is about 4.96%. If the
+true rate is 0.405405, the rule flags it 81.7% of the time.
 
 ## Rebuild the design
 
@@ -51,8 +51,13 @@ npx github:ByronLi0207/countpower --input birthwt-design.json
 
 ## What this cannot tell you
 
-The plan treats births as independent with one common rate. The two
-rates come from one small sample from one hospital, so they are planning
-inputs, not facts about a new group. The tool does not adjust for age,
-weight or other risk factors, and it cannot say that smoking causes the
-difference.
+The plan assumes independent births with one common rate and treats the
+benchmark as known. The historical non-smoker estimate has an exact 95%
+confidence interval of 17.6% to 34.2%. If both groups had a true rate of
+30%, the rule would still flag a rate above the benchmark in about 21.1%
+of samples. Each such flag would be a false alarm if interpreted as a
+difference between groups. Use a two-sample design to compare the groups
+while accounting for uncertainty in both rates.
+
+The tool does not adjust for age, weight or other risk factors, and it
+cannot say that smoking causes the difference.
