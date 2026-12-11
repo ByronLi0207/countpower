@@ -9,6 +9,7 @@ numbers for lot sizes and counts.
 - [Acceptance plans](#set-a-rule-for-one-lot) and [plan details](#see-how-a-plan-was-calculated)
 - [Batch plans](#plan-several-lots-at-once), [standard input](#read-lots-from-standard-input) and [Export acceptance plans to a receiving sheet](#export-acceptance-plans-to-a-receiving-sheet)
 - [Inspection sheets](#write-an-incoming-inspection-sheet) and [Plan work by receiving dock](#plan-work-by-receiving-dock)
+- [Weekly sign-off, daily staffing and dock work orders](#refresh-sign-off-and-plan-dock-work)
 - [Local calculator](#run-the-calculator-locally) and [JavaScript](#use-from-javascript)
 - [SECOM case](case-secom.md)
 
@@ -526,6 +527,77 @@ The dock report shows the direct check time for ready lots.
 
 The command exits with status 1 because three lots are on hold. Both reports
 are ready to use. Choose a new name for each report when you rerun the command.
+
+## Refresh sign-off and plan dock work
+
+The [sample receiving export](../examples/receiving-schedule.csv) has six
+synthetic hardware lots with their inspection specs already joined. Use one
+row per lot. `Receipt Line` can give the inspection lot ID and
+`Received Quantity [EA]` gives the lot size in pieces. Quote numbers with
+thousands separators, such as `"1,250"`. Enter rates as decimal fractions.
+
+### Keep the same sign-off columns
+
+```sh
+node bin/countpower.js acceptance --input examples/receiving-schedule.csv --max 150 --signoff signoff.csv
+```
+
+```text
+5 lots ready. 1 lot on hold. Sample 475 pcs from ready lots.
+Sign-off CSV written to "signoff.csv".
+```
+
+The UTF-8 CSV has 21 columns in a fixed order. `Minimum Sample (pcs)` and
+`Extra Sample Above Cap (pcs)` stay in the header when every lot is ready.
+Lot `GRN-DEMO-001` keeps PO `00052020` and spec `Rev 4`. It needs 89 pieces
+and accepts at most 2 defective pieces. The consumer risk is about 0.095673.
+Lot `GRN-DEMO-003` is on hold. It needs at least 215 pieces, 65 above the cap.
+
+For Power Query, use **From Text/CSV** with type detection turned off. Keep
+lot, PO, batch, part and receipt date as text to preserve their spelling.
+Assign number types to sample sizes and risks before using them in formulas.
+Archive last week's CSV first if the query reads a fixed path.
+[Power Query Text/CSV guide](https://learn.microsoft.com/en-us/power-query/connectors/text-csv)
+
+### Plan staffing by day and dock
+
+Give each lot a `Receipt Date`, `Receiving Dock` and `Check (s/pc)`.
+Use dates such as `2026-12-07`, `2026/12/7` or `12/7/2026`. Month-first
+dates also take hyphens. Put minutes per lot in `Setup (min/lot)` when
+available. Missing setup time counts as zero. The report adds up check and
+setup time for ready lots and lists held lots separately.
+
+```sh
+node bin/countpower.js acceptance --input examples/receiving-schedule.csv --max 150 --daily-dock-summary daily-docks.md
+```
+
+| Receipt Date | Receiving Dock | Sample (pcs) | Check Time (hours) | Setup Time (hours) | Lots on Hold |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-07 | Dock A | 169 | 1.88 | 0.18 | 0 |
+| 2026-12-07 | Dock B | 0 | 0.00 | 0.00 | 1 |
+| 2026-12-08 | Dock A | 117 | 1.76 | 0.00 | 0 |
+| 2026-12-08 | Dock B | 189 | 3.19 | 0.28 | 0 |
+
+Use a `.csv` path to load the summary in a spreadsheet.
+
+### Send work orders by dock
+
+Give each lot a `Receiving Dock`, `Part` (or `Part Number` or `SKU`),
+`Spec Revision` and `Inspection Instruction`.
+
+```sh
+node bin/countpower.js acceptance --input examples/receiving-schedule.csv --max 150 --dock-work-orders dock-work-orders.md
+```
+
+The Markdown file has one section per dock. The first ready row for Dock A
+is shown below. Held lots are listed under their docks for supervisor review.
+
+| Inspection Lot | Part | Spec Revision | Inspection Instruction | Random Sample | Accept At Most | Reject At Least |
+| --- | --- | --- | --- | --- | --- | --- |
+| GRN-DEMO-001 | BLT-M8 | Rev 4 | WI-104: Check M8 threads with a go/no-go gauge | 89 | 2 | 3 |
+
+Each command writes its report and exits with status 1 when a lot is on hold.
+Choose a new output name each time.
 
 ## Use the calculator in a browser
 

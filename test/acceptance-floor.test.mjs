@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const cli = fileURLToPath(new URL("../bin/countpower.js", import.meta.url));
+const source = "receipts.csv";
+const sheet = "work orders.md";
+const headers = [
+  "Inspection Lot", "Received Quantity [EA]", "AQL", "LTPD", "Producer Risk Limit", "Consumer Risk Limit",
+  "Receiving Dock", "SKU", "Spec Version", "Inspection Instruction",
+];
+
+function workOrders(t, input, output = sheet) {
+  const cwd = mkdtempSync(join(tmpdir(), "countpower-floor-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  writeFileSync(join(cwd, source), input);
+  const result = spawnSync(process.execPath, [
+    cli, "acceptance", "--input", source, "--max", "3", "--dock-work-orders", output,
+  ], { cwd, encoding: "utf8", env: { ...process.env, LC_ALL: "C", LANG: "C" } });
+  assert.ifError(result.error);
+  return { ...result, path: join(cwd, output) };
+}
+
+test("dock work orders group ready rows and flag held lots for supervisor review", (t) => {
+  const input = [
+    `\uFEFF ${headers.join(" , ").toUpperCase()} `,
+    '000008,8,.3,.6,.15,.30,"Dock A | 1 ##",000042,"Rev [D]","Check | use gauge\r\nRecord <label>"',
+    'L-040,40,0,.95,,,Dock B,PL-4,Rev C,"WI-70, gauge"',
+    "",
+    'L-800,800,.005,.02,,," Dock A | 1 ## ",BR-800,Rev E,WI-800',
+    '001250,"1,250",0,.95,,,"Dock A | 1 ##",001001,Rev F,WI-55',
+    "L-801,800,.005,.02,,,Dock C,BR-801,Rev E,WI-801",
+  ].join("\r\n");
+  const { status, stdout, stderr, path } = workOrders(t, input);
+  assert.equal(status, 1, stderr);
+  assert.equal(stderr, "");
+  assert.deepEqual(stdout.trimEnd().split(/\r?\n/), [
+    "3 lots ready. 2 lots on hold. Sample 5 pcs from ready lots.",
+    `Dock work orders written to ${JSON.stringify(sheet)}.`,
+  ]);
+
+  const [intro, dockA, dockB, dockC] = readFileSync(path, "utf8").split(/^## /m);
+  assert.match(intro, /^# Dock work orders\n\n3 lots ready\./);
+  assert.match(intro, /Input "receipts\.csv"\. Tool version `\d+\.\d+\.\d+`/);
+  assert.match(intro, /Sample cap of 3 pcs per lot\. Sample and defect counts are in pieces\./);
+  assert.match(intro, /Draw a random sample without replacement/);
+  assert.match(intro, /Send held lots to a quality supervisor/);
+
+  const [readyA, heldA] = dockA.split(/^### Lots on hold$/m);
+  assert.match(readyA, /^Dock A &#124; 1 &#35;&#35;\n/);
+  assert.match(readyA, /^\| Inspection Lot \| Part \| Spec Revision \| Inspection Instruction \| Random Sample \| Accept At Most \| Reject At Least \|$/m);
+  // With 8 pieces, a sample of 1 or 2 rejects too often at AQL when the cutoff is 0,
+  // while any larger cutoff accepts at least 18/28 at LTPD. In a sample of 3,
+  // rejecting at 2 defects rejects 6/56 at AQL and accepts 16/56 at LTPD.
+  assert.match(readyA, /^\| 000008 \| 000042 \| Rev &#91;D&#93; \| Check &#124; use gauge<br>Record &#60;label&#62; \| 3 \| 1 \| 2 \|$/m);
+  // A single draw accepts 62/1250 at LTPD and never rejects a defect-free lot at AQL.
+  assert.match(readyA, /^\| 001250 \| 001001 \| Rev F \| WI-55 \| 1 \| 0 \| 1 \|$/m);
+  assert.doesNotMatch(readyA, /L-800|L-040/);
+  assert.match(heldA, /^\| L-800 \| BR-800 \| Rev E \|$/m);
+
+  assert.match(dockB, /^Dock B\n/);
+  assert.match(dockB, /^\| L-040 \| PL-4 \| Rev C \| WI-70, gauge \| 1 \| 0 \| 1 \|$/m);
+  assert.doesNotMatch(dockB, /000008|Lots on hold/);
+  assert.match(dockC, /^Dock C\n\n### Lots on hold\n/);
+  assert.match(dockC, /^\| L-801 \| BR-801 \| Rev E \|$/m);
+  assert.doesNotMatch(dockC, /Random Sample|WI-801/);
+});
+
+test("dock work orders reject incomplete floor information before writing", (t) => {
+  const columns = ["L-008", "8", ".3", ".6", ".15", ".30", "Dock A", "BR-08", "Rev A", "WI-104"];
+  for (const [index, message] of [
+    [6, /line 3, column 7 \(Receiving Dock\).*Enter/i],
+    [7, /line 3, column 8 \(Part\).*Enter/i],
+    [8, /line 3, column 9 \(Spec Revision\).*Enter/i],
+    [9, /line 3, column 10 \(Inspection Instruction\).*Enter/i],
+  ]) {
+    const cells = columns.with(index, " ");
+    const { status, stdout, stderr, path } = workOrders(t, [headers.join(","), "", cells.join(",")].join("\n"));
+    assert.equal(status, 2, stderr);
+    assert.equal(stdout, "");
+    assert.ok(stderr.includes(JSON.stringify(source)));
+    assert.match(stderr, message);
+    assert.equal(existsSync(path), false);
+  }
+});
+
+test("dock work orders require a Markdown path", (t) => {
+  const { status, stdout, stderr, path } = workOrders(t, headers.join(","), "work orders.csv");
+  assert.equal(status, 2, stderr);
+  assert.equal(stdout, "");
+  assert.match(stderr, /--dock-work-orders.*path.*\.md/);
+  assert.equal(existsSync(path), false);
+});

@@ -13,6 +13,9 @@ const usage = `Usage:
   countpower acceptance --input <file.csv> [--max <n>] --handoff <file.csv|file.md>
   countpower acceptance --input <file.csv> [--max <n>] --dock-summary <file.csv|file.md>
   countpower acceptance --input <file.csv> [--max <n>] --handoff <file.csv|file.md> --dock-summary <file.csv|file.md>
+  countpower acceptance --input <file.csv> [--max <n>] --signoff <file.csv>
+  countpower acceptance --input <file.csv> [--max <n>] --daily-dock-summary <file.csv|file.md>
+  countpower acceptance --input <file.csv> [--max <n>] --dock-work-orders <file.md>
   countpower acceptance --aql <p> --ltpd <p> [--alpha <p>] [--beta <p>] [--size <N>] [--max <n>] [--csv] [--details]
 
 CSV headers: required aql and ltpd, optional alpha, beta, and lot_size (Lot Size).
@@ -36,6 +39,11 @@ The handoff CSV includes the sample cap and calculated risks for ready lots.
 Use --dock-summary for sample pieces, direct check hours, and held lots by dock.
 Include the handoff columns above plus Receiving Dock and Check (s/pc).
 Use both flags with different paths to write both reports from one plan.
+Use --signoff for a CSV with the same columns in every run.
+Use --daily-dock-summary to group check hours, setup hours, and held lots by
+Receipt Date and Receiving Dock. Setup (min/lot) is optional.
+Use --dock-work-orders for a Markdown sheet with one section per Receiving Dock.
+Include Part, Spec Revision, and Inspection Instruction for each lot.
 Exit status 1 means at least one plan was infeasible within the search limit.
 Exit status 2 means an input error.
 `;
@@ -43,6 +51,9 @@ Exit status 2 means an input error.
 const requiredFields = ["aql", "ltpd"];
 const flags = { populationSize: "size", maxSampleSize: "max" };
 const maxCachedPlans = 1024;
+const reportExtensions = {
+  handoff: "csv|md", "dock-summary": "csv|md", signoff: "csv", "daily-dock-summary": "csv|md", "dock-work-orders": "md",
+};
 
 function decodeCsv(bytes, source) {
   const contents = bytes.toString("utf8");
@@ -81,8 +92,12 @@ function readRecords(values, csvSource) {
     throw new Error(`Could not read CSV file ${JSON.stringify(values.input)}. ${action}`);
   }
   const dockSummary = values["dock-summary"] !== undefined;
+  const signoff = values.signoff !== undefined;
+  const dailyDockSummary = values["daily-dock-summary"] !== undefined;
+  const dockWorkOrders = values["dock-work-orders"] !== undefined;
   return parseAcceptanceCsv(decodeCsv(bytes, csvSource), csvSource, {
-    handoff: values.handoff !== undefined || dockSummary, dockSummary,
+    handoff: values.handoff !== undefined || dockSummary || signoff || dailyDockSummary || dockWorkOrders,
+    dockSummary, signoff, dailyDockSummary, dockWorkOrders,
   });
 }
 
@@ -171,6 +186,9 @@ export function runAcceptance(args) {
       input: { type: "string" }, csv: { type: "boolean" }, details: { type: "boolean" }, help: { type: "boolean" },
       handoff: { type: "string" },
       "dock-summary": { type: "string" },
+      signoff: { type: "string" },
+      "daily-dock-summary": { type: "string" },
+      "dock-work-orders": { type: "string" },
     } });
     if (values.help) {
       process.stdout.write(usage);
@@ -182,16 +200,22 @@ export function runAcceptance(args) {
       if (seen.has(token.name)) throw new Error(`Pass --${token.name} only once.`);
       seen.add(token.name);
     }
-    const destinations = { handoff: values.handoff, "dock-summary": values["dock-summary"] };
-    for (const [flag, path] of Object.entries(destinations)) {
+    const destinations = {};
+    const usedPaths = new Map();
+    for (const [flag, extensions] of Object.entries(reportExtensions)) {
+      const path = values[flag];
       if (path === undefined) continue;
       if (values.input === undefined) throw new Error(`Use --${flag} with --input and a finite-lot CSV.`);
       if (values.csv || values.details) throw new Error(`Use --${flag} on its own instead of --csv or --details.`);
-      if (!/\.(?:csv|md)$/i.test(path)) throw new Error(`Give --${flag} a new file path ending in .csv or .md.`);
-    }
-    const dockSummary = destinations["dock-summary"];
-    if (values.handoff !== undefined && dockSummary !== undefined && resolve(values.handoff) === resolve(dockSummary)) {
-      throw new Error("Choose different paths for --handoff and --dock-summary.");
+      if (!(new RegExp(`\\.(?:${extensions})$`, "i")).test(path)) {
+        const endings = extensions.split("|").map((extension) => `.${extension}`).join(" or ");
+        throw new Error(`Give --${flag} a new file path ending in ${endings}.`);
+      }
+      const absolute = resolve(path);
+      const otherFlag = usedPaths.get(absolute);
+      if (otherFlag !== undefined) throw new Error(`Choose different paths for --${otherFlag} and --${flag}.`);
+      usedPaths.set(absolute, flag);
+      destinations[flag] = path;
     }
     let csvSource = "CSV";
     if (values.input !== undefined) {
@@ -199,6 +223,7 @@ export function runAcceptance(args) {
       csvSource = `${source}, CSV`;
     }
     const cachedPlans = new Map();
+    const showMinimum = values.handoff !== undefined || values.signoff !== undefined;
     const reports = readRecords(values, csvSource).map((record) => {
       const { aql, ltpd, populationSize, alpha = DEFAULT_ACCEPTANCE_ALPHA, beta = DEFAULT_ACCEPTANCE_BETA } = record.settings;
       const resolved = { ...record, settings: { aql, ltpd, populationSize, alpha, beta } };
@@ -208,7 +233,7 @@ export function runAcceptance(args) {
       if (plans === undefined) {
         const result = solve(resolved, values.max, csvSource);
         const fullLimit = Math.min(result.populationSize ?? MAX_ACCEPTANCE_SAMPLE_SIZE, MAX_ACCEPTANCE_SAMPLE_SIZE);
-        const expanded = values.handoff !== undefined && result.plan === null && result.maxSampleSize < fullLimit
+        const expanded = showMinimum && result.plan === null && result.maxSampleSize < fullLimit
           ? solve(resolved, undefined, csvSource) : result;
         plans = { result, expanded };
         if (cachedPlans.size === maxCachedPlans) cachedPlans.delete(cachedPlans.keys().next().value);
@@ -216,7 +241,7 @@ export function runAcceptance(args) {
       }
       return { record: resolved, ...plans };
     });
-    if (values.handoff !== undefined || dockSummary !== undefined) {
+    if (usedPaths.size > 0) {
       return writeAcceptanceReports(destinations, reports, Number(values.max ?? MAX_ACCEPTANCE_SAMPLE_SIZE), values.input);
     }
     if (values.csv) process.stdout.write(serializeAcceptanceCsv(reports));

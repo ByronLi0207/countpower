@@ -1,0 +1,8 @@
+Inspection Lot,PO Number,Supplier Batch,Receipt Date,Receiving Dock,Part Number,Spec Revision,Received Quantity [EA],Check (s/pc),Setup (min/lot),Inspection Instruction,AQL,LTPD
+GRN-DEMO-001,00052020,SUP-DEMO-841,2026-12-07,Dock A,BLT-M8,Rev 4,265,38,6,WI-104: Check M8 threads with a go/no-go gauge,0.01,0.05
+GRN-DEMO-002,00052021,SUP-DEMO-842,12/7/2026,Dock A,NUT-M6,Rev 2,315,42.5,4.75,WI-120: Check M6 threads with a go/no-go gauge,0.01,0.06
+GRN-DEMO-003,00052022,SUP-DEMO-843,2026/12/7,Dock B,WSH-08,Rev 3,400,49,7,"WI-137: Check flatness, then check bore diameter in mm",0.005,0.02
+
+GRN-DEMO-004,00052023,SUP-DEMO-844,2026-12-08,Dock A,PIN-06,Rev 1,"1,250",54.1,,WI-145: Check pin diameter 5.98 to 6.02 mm,0.01,0.055
+GRN-DEMO-005,00052024,SUP-DEMO-845,12/8/2026,Dock B,SPR-12,Rev 2,385,60,9,WI-160: Check free length 11.9 to 12.1 mm,0.01,0.05
+GRN-DEMO-006,00052025,SUP-DEMO-846,2026/12/8,Dock B,BUS-16,Rev 5,520,61.5,8,WI-178: Check bore diameter 16.0 to 16.1 mm,0.015,0.065

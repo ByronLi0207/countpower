@@ -127,6 +127,70 @@ test("the CSV sheet only includes decision columns with a value in the run", (t)
   }
 });
 
+test("sign-off retains the same CSV columns for ready, mixed and held lots", (t) => {
+  const exportHeader = " Receipt Line , PO Number , SKU, Spec Revision, RECEIVED  QUANTITY [ea] ,AQL,LTPD,Alpha,Beta";
+  const readyRow = '000125,000023,0080,Rév A,"1,250",0,.95,,';
+  const heldRow = "000126,000024,0081,Rev B,8,.3,.6,.15,.30";
+  const headers = [
+    "Inspection Lot", "Inspection Instruction", "PO Number", "Supplier Batch", "Receiving Dock", "Spec Revision", "Part", "Receipt Date",
+    "Received Qty (pcs)", "AQL (fraction)", "LTPD (fraction)", "Producer Risk Limit (fraction)", "Consumer Risk Limit (fraction)",
+    "Status", "Random Sample (pcs)", "Accept At Most (defective pcs)", "Minimum Sample (pcs)", "Extra Sample Above Cap (pcs)",
+    "Sample Cap (pcs)", "Producer Risk At AQL (fraction)", "Consumer Risk At LTPD (fraction)",
+  ];
+  const makeSignoff = (input, expectedStatus, conclusion) => {
+    const { source, sheet } = files(t, `\uFEFF${exportHeader}\r\n\r\n${input}\r\n`);
+    const { status, stdout, stderr } = spawnSync(process.execPath, [
+      cli, "acceptance", "--input", source, "--max", "2", "--signoff", sheet,
+    ], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", LANG: "C" } });
+    assert.equal(status, expectedStatus, stderr);
+    assert.deepEqual(stdout.trimEnd().split(/\r?\n/), [conclusion, `Sign-off CSV written to ${JSON.stringify(sheet)}.`]);
+    const [actualHeader, ...rows] = readFileSync(sheet, "utf8").split("\r\n");
+    assert.equal(actualHeader, `\uFEFF${headers.join(",")}`);
+    assert.equal(rows.pop(), "");
+    return rows.map((row) => {
+      const cells = row.split(",");
+      assert.equal(cells.length, headers.length);
+      return Object.fromEntries(headers.map((name, index) => [name, cells[index]]));
+    });
+  };
+
+  const [ready] = makeSignoff(readyRow, 0, "1 lot ready. 0 lots on hold. Sample 1 pcs from ready lots.");
+  const [mixedReady, mixedHeld] = makeSignoff(`${readyRow}\r\n${heldRow}`, 1, "1 lot ready. 1 lot on hold. Sample 1 pcs from ready lots.");
+  const [held] = makeSignoff(heldRow, 1, "0 lots ready. 1 lot on hold. Sample 0 pcs from ready lots.");
+  assert.deepEqual(mixedReady, ready);
+  assert.deepEqual(mixedHeld, held);
+  assert.equal(ready["Inspection Lot"], "000125");
+  assert.equal(ready["PO Number"], "000023");
+  assert.equal(ready.Part, "0080");
+  assert.equal(ready["Spec Revision"], "Rév A");
+  assert.equal(ready["Received Qty (pcs)"], "1250");
+  assert.equal(ready["Minimum Sample (pcs)"], "");
+  assert.equal(ready["Extra Sample Above Cap (pcs)"], "");
+  assert.equal(ready["Random Sample (pcs)"], "1");
+  assert.equal(ready["Accept At Most (defective pcs)"], "0");
+  // The lot has 1,188 defective pieces at LTPD. Only a draw of one of the other 62 accepts it.
+  assert.ok(Math.abs(Number(ready["Consumer Risk At LTPD (fraction)"]) - 62 / 1250) < 1e-12);
+  assert.equal(held["Sample Cap (pcs)"], "2");
+  assert.equal(held["Random Sample (pcs)"], "");
+  assert.equal(held["Minimum Sample (pcs)"], "3");
+  assert.equal(held["Extra Sample Above Cap (pcs)"], "1");
+});
+
+test("sign-off requires a new CSV path for each report", (t) => {
+  const { source, sheet } = files(t, `${header}\n${smallLot}\n`);
+  for (const [options, message] of [
+    [["--signoff", `${sheet}.md`], /ending in \.csv/],
+    [["--handoff", sheet, "--signoff", sheet], /Choose different paths for --handoff and --signoff/],
+  ]) {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [cli, "acceptance", "--input", source, ...options], { encoding: "utf8" });
+    assert.equal(status, 2);
+    assert.equal(stdout, "");
+    assert.match(stderr, message);
+    assert.equal(existsSync(sheet), false);
+    assert.equal(existsSync(`${sheet}.md`), false);
+  }
+});
+
 test("the Markdown sheet gives decisions and keeps export text inside its cells", (t) => {
   const input = `${header},Spec Revision,Inspection Instruction\r\n${smallLot},"[Rev | A] <Label>","WI-318 §2, Shore A\r\n65–75"\r\n`;
   const paths = files(t, input, "md");

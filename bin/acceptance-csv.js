@@ -14,6 +14,10 @@ const handoffAliases = new Map([
   ["receipt_date", "receipt_date"], ["receiving_date", "receipt_date"],
   ["producer_risk_limit", "alpha"], ["consumer_risk_limit", "beta"],
 ]);
+const receivingAliases = new Map([
+  ["receipt_line", "lot_id"], ["receipt_line_number", "lot_id"],
+  ["received_quantity_[ea]", "lot_size"], ["received_quantity_(ea)", "lot_size"],
+]);
 const handoffFields = [
   "inspection_instruction", "po_number", "supplier_batch", "receiving_dock", "spec_revision", "receipt_date",
 ];
@@ -62,14 +66,48 @@ function readRecord(text, cursor, csvError, headers = []) {
   }
 }
 
-export function parseAcceptanceCsv(text, source = "CSV", { handoff = false, dockSummary = false } = {}) {
+function receiptDay(value) {
+  const yearFirst = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})$/.exec(value);
+  const monthFirst = /^(\d{1,2})([-/])(\d{1,2})\2(\d{4})$/.exec(value);
+  if (!yearFirst && !monthFirst) return;
+  const [year, month, day] = yearFirst
+    ? [yearFirst[1], yearFirst[3], yearFirst[4]]
+    : [monthFirst[4], monthFirst[1], monthFirst[3]];
+  if (year === "0000") return;
+  const iso = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+  const date = new Date(`${iso}T00:00:00Z`);
+  if (Number.isFinite(date.getTime()) && date.toISOString().startsWith(`${iso}T`)) return iso;
+}
+
+export function parseAcceptanceCsv(text, source = "CSV", {
+  handoff = false, dockSummary = false, signoff = false, dailyDockSummary = false, dockWorkOrders = false,
+} = {}) {
   function csvError(line, column, message, header) {
     const label = header && (handoff || header === "lot_id" || Object.hasOwn(planFields, header)) ? ` (${header})` : "";
     return new Error(`${source} line ${line}, column ${column}${label}: ${message}`);
   }
+  function readTime(cell, column, header, correction) {
+    const text = cell.value.trim();
+    if (text.includes(",") && !groupedNumber.test(text)) {
+      throw csvError(cell.line, column, "Invalid thousands grouping. Use no commas or group digits as in 1,250.", header);
+    }
+    const value = text.replaceAll(",", "");
+    const number = Number(value);
+    if (!decimalNumber.test(value) || number > Number.MAX_SAFE_INTEGER) {
+      throw csvError(cell.line, column, correction, header);
+    }
+    return number;
+  }
+  const receivingReport = signoff || dailyDockSummary || dockWorkOrders;
+  const checkTimeRequired = dockSummary || dailyDockSummary;
+  const dockRequired = checkTimeRequired || dockWorkOrders;
   const requiredColumns = requiredHeaders.map((header) => [header, header]);
   if (handoff) requiredColumns.push(["lot_id", "Inspection Lot"], ["lot_size", "Received Qty (pcs)"]);
-  if (dockSummary) requiredColumns.push(["receiving_dock", "Receiving Dock"], ["check_seconds", "Check (s/pc)"]);
+  if (dockRequired) requiredColumns.push(["receiving_dock", "Receiving Dock"]);
+  if (checkTimeRequired) requiredColumns.push(["check_seconds", "Check (s/pc)"]);
+  if (dailyDockSummary) requiredColumns.push(["receipt_date", "Receipt Date"]);
+  const workOrderColumns = [["part", "Part"], ["spec_revision", "Spec Revision"], ["inspection_instruction", "Inspection Instruction"]];
+  if (dockWorkOrders) requiredColumns.push(...workOrderColumns);
   text = text.replace(/^\uFEFF/, "");
   const cursor = { position: 0, line: 1 };
   const headerRecord = readRecord(text, cursor, csvError);
@@ -83,8 +121,10 @@ export function parseAcceptanceCsv(text, source = "CSV", { handoff = false, dock
     const header = value.trim().toLowerCase();
     const normalized = header.replace(/[^\S\r\n]+/g, "_");
     if (!handoff && quantityHeaders.has(normalized)) quantityColumns.push(index + 1);
-    if (dockSummary && normalized === "check_(s/pc)") return "check_seconds";
-    return (handoff ? handoffAliases.get(normalized) : undefined) ?? headerAliases.get(normalized) ?? header;
+    if (checkTimeRequired && normalized === "check_(s/pc)") return "check_seconds";
+    if (dailyDockSummary && normalized === "setup_(min/lot)") return "setup_minutes";
+    return (receivingReport ? receivingAliases.get(normalized) : undefined)
+      ?? (handoff ? handoffAliases.get(normalized) : undefined) ?? headerAliases.get(normalized) ?? header;
   });
   const headerColumns = new Map();
   for (const [index, header] of headers.entries()) {
@@ -116,6 +156,8 @@ export function parseAcceptanceCsv(text, source = "CSV", { handoff = false, dock
   const handoffColumns = handoffFields.map((field) => headerColumns.get(field));
   const dockColumn = headerColumns.get("receiving_dock");
   const checkColumn = headerColumns.get("check_seconds");
+  const dateColumn = headerColumns.get("receipt_date");
+  const setupColumn = headerColumns.get("setup_minutes");
   const records = [];
   for (let row = readRecord(text, cursor, csvError, headers); row; row = readRecord(text, cursor, csvError, headers)) {
     const { line, endLine, fields } = row;
@@ -171,22 +213,32 @@ export function parseAcceptanceCsv(text, source = "CSV", { handoff = false, dock
       }
       record.handoff = handoffColumns.map((column) => column === undefined ? "" : fields[column - 1].value);
     }
-    if (dockSummary) {
+    if (dockRequired) {
       const dock = fields[dockColumn - 1];
       const dockName = dock.value.trim();
       if (!dockName) throw csvError(dock.line, dockColumn, "Enter the dock name.", "Receiving Dock");
-      const cell = fields[checkColumn - 1];
-      const text = cell.value.trim();
-      if (text.includes(",") && !groupedNumber.test(text)) {
-        throw csvError(cell.line, checkColumn, "Invalid thousands grouping. Use no commas or group digits as in 1,250.", "Check (s/pc)");
-      }
-      const value = text.replaceAll(",", "");
-      const seconds = Number(value);
-      if (!decimalNumber.test(value) || seconds > Number.MAX_SAFE_INTEGER) {
-        throw csvError(cell.line, checkColumn, "Enter a nonnegative number of seconds per piece, such as 28 or 28.5.", "Check (s/pc)");
-      }
       record.dock = dockName;
-      record.checkSeconds = seconds;
+    }
+    if (checkTimeRequired) {
+      record.checkSeconds = readTime(fields[checkColumn - 1], checkColumn, "Check (s/pc)",
+        "Enter a nonnegative number of seconds per piece, such as 28 or 28.5.");
+    }
+    if (dailyDockSummary) {
+      const date = fields[dateColumn - 1];
+      record.receiptDay = receiptDay(date.value.trim());
+      if (record.receiptDay === undefined) {
+        throw csvError(date.line, dateColumn, "Enter a valid date as YYYY-MM-DD, YYYY/M/D, or M/D/YYYY.", "Receipt Date");
+      }
+      const setup = fields[setupColumn - 1];
+      record.setupMinutes = setup?.value.trim() ? readTime(setup, setupColumn, "Setup (min/lot)",
+        "Enter a nonnegative number of setup minutes per lot, such as 5 or 5.5.") : 0;
+    }
+    if (dockWorkOrders) {
+      for (const [header, label] of workOrderColumns) {
+        const column = headerColumns.get(header);
+        const cell = fields[column - 1];
+        if (!cell.value.trim()) throw csvError(cell.line, column, `Enter a value for ${label}.`, label);
+      }
     }
     if (fieldLines) record.fieldLines = fieldLines;
     records.push(record);

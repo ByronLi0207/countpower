@@ -43,7 +43,7 @@ function reportConclusion(ready, hold, sample) {
   return `${readyText} ${holdText} Sample ${sample} pcs from ready lots.`;
 }
 
-function inspectionSheet(path, reports, cap, conclusion) {
+function inspectionSheet(path, reports, cap, conclusion, signoff = false) {
   const rows = reports.map(({ record, result, expanded }) => {
     const [inspectionInstruction, poNumber, supplierBatch, receivingDock, specRevision, receiptDate] = record.handoff;
     const { aql, ltpd, alpha, beta } = record.settings;
@@ -62,9 +62,11 @@ function inspectionSheet(path, reports, cap, conclusion) {
   });
   const markdown = path.toLowerCase().endsWith(".md");
   const hasValue = ({ key }) => rows.some((row) => String(row[key] ?? "").trim() !== "");
-  const selected = markdown
-    ? columns.filter((column) => column.markdown && (column.key !== "inspectionInstruction" || hasValue(column)))
-    : columns.filter(hasValue);
+  let selected;
+  if (signoff) selected = columns.filter(({ key }) => key !== "reject");
+  else if (markdown) {
+    selected = columns.filter((column) => column.markdown && (column.key !== "inspectionInstruction" || hasValue(column)));
+  } else selected = columns.filter(hasValue);
   const headers = selected.map(({ label, unit }) => markdown || !unit ? label : `${label} (${unit})`);
   const cells = rows.map((row) => selected.map(({ key }) => row[key]));
   const contents = markdown
@@ -77,7 +79,7 @@ function inspectionSheet(path, reports, cap, conclusion) {
         "", markdownRow(headers), markdownRow(headers.map(() => "---")), ...cells.map(markdownRow), "",
       ].join("\n")
     : reportCsv(headers, cells);
-  return { path, label: "Inspection sheet", contents };
+  return { path, label: signoff ? "Sign-off CSV" : "Inspection sheet", contents };
 }
 
 function receivingDockSummary(path, reports, cap, source, conclusion) {
@@ -106,6 +108,81 @@ function receivingDockSummary(path, reports, cap, source, conclusion) {
   return { path, label: "Dock summary", contents };
 }
 
+function dailyDockSummary(path, reports, cap, source, conclusion) {
+  const days = new Map();
+  for (const { record, result: { plan } } of reports) {
+    const { receiptDay, dock, checkSeconds, setupMinutes } = record;
+    if (!days.has(receiptDay)) days.set(receiptDay, new Map());
+    const docks = days.get(receiptDay);
+    if (!docks.has(dock)) docks.set(dock, { sample: 0, checkSeconds: 0, setupMinutes: 0, hold: 0 });
+    const totals = docks.get(dock);
+    if (plan === null) {
+      ++totals.hold;
+    } else {
+      totals.sample += plan.sampleSize;
+      totals.checkSeconds += plan.sampleSize * checkSeconds;
+      totals.setupMinutes += setupMinutes;
+    }
+  }
+
+  const headers = ["Receipt Date", "Receiving Dock", "Sample (pcs)", "Check Time (hours)", "Setup Time (hours)", "Lots on Hold"];
+  const cells = [];
+  for (const date of [...days.keys()].sort()) {
+    const docks = days.get(date);
+    for (const dock of [...docks.keys()].sort()) {
+      const { sample, checkSeconds, setupMinutes, hold } = docks.get(dock);
+      cells.push([date, dock, sample, (checkSeconds / 3600).toFixed(2), (setupMinutes / 60).toFixed(2), hold]);
+    }
+  }
+
+  const sourceName = source === "-" ? "standard input" : markdownText(JSON.stringify(source));
+  const contents = path.toLowerCase().endsWith(".md")
+    ? [
+        "# Daily receiving dock summary", "", conclusion, "",
+        `Input ${sourceName}. Tool version \`${ENGINE_VERSION}\`.`,
+        `Sample cap of ${cap} pcs per lot. Check and setup times are in person-hours for ready lots.`,
+        "Check time uses seconds per piece. Blank setup minutes count as zero.",
+        "", markdownRow(headers), markdownRow(headers.map(() => "---")), ...cells.map(markdownRow), "",
+      ].join("\n")
+    : reportCsv(headers, cells);
+  return { path, label: "Daily dock summary", contents };
+}
+
+const heldHeaders = ["Inspection Lot", "Part", "Spec Revision"];
+const readyHeaders = [...heldHeaders, "Inspection Instruction", "Random Sample", "Accept At Most", "Reject At Least"];
+
+function dockWorkOrders(path, reports, cap, source, conclusion) {
+  const docks = new Map();
+  for (const { record, result: { plan } } of reports) {
+    if (!docks.has(record.dock)) docks.set(record.dock, { ready: [], held: [] });
+    const { ready, held } = docks.get(record.dock);
+    const [instruction, , , , revision] = record.handoff;
+    const keys = [record.lotId, record.part, revision];
+    if (plan === null) held.push(keys);
+    else ready.push([...keys, instruction, plan.sampleSize, plan.acceptanceNumber, plan.acceptanceNumber + 1]);
+  }
+
+  const sourceName = source === "-" ? "standard input" : markdownText(JSON.stringify(source));
+  const lines = [
+    "# Dock work orders", "", conclusion, "", `Input ${sourceName}. Tool version \`${ENGINE_VERSION}\`.`,
+    `Sample cap of ${cap} pcs per lot. Sample and defect counts are in pieces.`,
+    "Draw a random sample without replacement from each ready lot. Apply the decision counts to the defective pieces found.",
+    "Send held lots to a quality supervisor.", "",
+  ];
+  for (const [dock, { ready, held }] of docks) {
+    const title = dock.split("#").map(markdownText).join("&#35;");
+    lines.push(`## ${title}`, "");
+    if (ready.length) {
+      lines.push(markdownRow(readyHeaders), markdownRow(readyHeaders.map(() => "---")), ready.map(markdownRow).join("\n"), "");
+    }
+    if (held.length) {
+      lines.push("### Lots on hold", "", markdownRow(heldHeaders), markdownRow(heldHeaders.map(() => "---")),
+        held.map(markdownRow).join("\n"), "");
+    }
+  }
+  return { path, label: "Dock work orders", contents: lines.join("\n") };
+}
+
 function reportCsv(headers, cells) {
   return "\uFEFF" + [headers, ...cells].map((row) => row.map(escapeCell).join(",")).join("\r\n") + "\r\n";
 }
@@ -124,6 +201,11 @@ export function writeAcceptanceReports(destinations, reports, cap, source) {
   if (destinations.handoff !== undefined) files.push(inspectionSheet(destinations.handoff, reports, cap, conclusion));
   const dockPath = destinations["dock-summary"];
   if (dockPath !== undefined) files.push(receivingDockSummary(dockPath, reports, cap, source, conclusion));
+  if (destinations.signoff !== undefined) files.push(inspectionSheet(destinations.signoff, reports, cap, conclusion, true));
+  const dailyPath = destinations["daily-dock-summary"];
+  if (dailyPath !== undefined) files.push(dailyDockSummary(dailyPath, reports, cap, source, conclusion));
+  const workOrdersPath = destinations["dock-work-orders"];
+  if (workOrdersPath !== undefined) files.push(dockWorkOrders(workOrdersPath, reports, cap, source, conclusion));
 
   const created = [];
   for (const { path, label, contents } of files) {
