@@ -594,18 +594,28 @@ Use a `.csv` path to load the summary in a spreadsheet.
 
 ### Send work orders by dock
 
-Give each lot a `Receipt Date`, `Receiving Dock`, `Part` (or `Part Number`
-or `SKU`), `Spec Revision` and `Inspection Instruction`. Work orders also
-accept `Receiving Date`, or `Date` if neither receipt date header is present.
-If you include a date column, use the staffing report's date formats for
-every lot. Omit the date column for work orders grouped by dock.
+Give each lot a `Receiving Dock`, `Part` (or `Part Number` or `SKU`),
+`Spec Revision` and `Inspection Instruction`. To group work orders by date
+and dock, give every lot a `Receipt Date` or `Receiving Date`. The command
+uses `Date` only if neither receipt date header is present. Check the terminal
+output or the Markdown file for the column used. Omit all three date headers
+to group work orders by dock alone.
+
+Use `YYYY-MM-DD` to make the date order clear. Work orders also accept dates
+with slashes or hyphens and a four-digit year. With the year last, use
+`--date-order day-first` for dates such as `13/12/2026` and
+`--date-order month-first` for dates such as `12/10/2026`. The flag sets the
+order for every year-last date in the selected column, with either slashes or
+hyphens. Without it, the command stops on day-first dates and dates with two
+possible meanings, even if another row uses an unambiguous date.
 
 ```sh
-node bin/countpower.js acceptance --input examples/receiving-schedule.csv --max 150 --dock-work-orders dock-work-orders.md
+node bin/countpower.js acceptance --input examples/receiving-schedule.csv --max 150 --dock-work-orders dock-work-orders.md --date-order month-first
 ```
 
 ```text
 5 lots ready. 1 lot on hold. Sample 475 pcs from ready lots.
+Grouped by date from column "Receipt Date".
 Dock work orders written to "dock-work-orders.md".
 ```
 

@@ -15,7 +15,7 @@ const usage = `Usage:
   countpower acceptance --input <file.csv> [--max <n>] --handoff <file.csv|file.md> --dock-summary <file.csv|file.md>
   countpower acceptance --input <file.csv> [--max <n>] --signoff <file.csv>
   countpower acceptance --input <file.csv> [--max <n>] --daily-dock-summary <file.csv|file.md>
-  countpower acceptance --input <file.csv> [--max <n>] --dock-work-orders <file.md>
+  countpower acceptance --input <file.csv> [--max <n>] --dock-work-orders <file.md> [--date-order <month-first|day-first>]
   countpower acceptance --aql <p> --ltpd <p> [--alpha <p>] [--beta <p>] [--size <N>] [--max <n>] [--csv] [--details]
 
 CSV headers: required aql and ltpd, optional alpha, beta, and lot_size (Lot Size).
@@ -44,7 +44,9 @@ Use --daily-dock-summary to group check hours, setup hours, and held lots by
 Receipt Date and Receiving Dock. Setup (min/lot) is optional.
 Use --dock-work-orders for a Markdown sheet grouped by Receipt Date and
 Receiving Dock. It also accepts Receiving Date, or Date if neither receipt
-date header is present. Omit the date column to group by dock alone.
+date header is present. The output names the column used. Omit the date column
+to group by dock alone. Use YYYY-MM-DD or set --date-order for day-first or
+ambiguous dates with the year last.
 Include Part, Spec Revision, and Inspection Instruction for each lot.
 Exit status 1 means at least one plan was infeasible within the search limit.
 Exit status 2 means an input error.
@@ -99,7 +101,7 @@ function readRecords(values, csvSource) {
   const dockWorkOrders = values["dock-work-orders"] !== undefined;
   return parseAcceptanceCsv(decodeCsv(bytes, csvSource), csvSource, {
     handoff: values.handoff !== undefined || dockSummary || signoff || dailyDockSummary || dockWorkOrders,
-    dockSummary, signoff, dailyDockSummary, dockWorkOrders,
+    dockSummary, signoff, dailyDockSummary, dockWorkOrders, dateOrder: values["date-order"],
   });
 }
 
@@ -191,6 +193,7 @@ export function runAcceptance(args) {
       signoff: { type: "string" },
       "daily-dock-summary": { type: "string" },
       "dock-work-orders": { type: "string" },
+      "date-order": { type: "string" },
     } });
     if (values.help) {
       process.stdout.write(usage);
@@ -201,6 +204,13 @@ export function runAcceptance(args) {
       if (token.kind !== "option" || token.value === undefined) continue;
       if (seen.has(token.name)) throw new Error(`Pass --${token.name} only once.`);
       seen.add(token.name);
+    }
+    const dateOrder = values["date-order"];
+    if (dateOrder !== undefined) {
+      if (values["dock-work-orders"] === undefined) throw new Error("Use --date-order with --dock-work-orders.");
+      if (dateOrder !== "month-first" && dateOrder !== "day-first") {
+        throw new Error("Use --date-order month-first or --date-order day-first.");
+      }
     }
     const destinations = {};
     const usedPaths = new Map();

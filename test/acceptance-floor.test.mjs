@@ -14,12 +14,12 @@ const headers = [
   "Receiving Dock", "SKU", "Spec Version", "Inspection Instruction",
 ];
 
-function workOrders(t, input, output = sheet) {
+function workOrders(t, input, output = sheet, options = []) {
   const cwd = mkdtempSync(join(tmpdir(), "countpower-floor-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   writeFileSync(join(cwd, source), input);
   const result = spawnSync(process.execPath, [
-    cli, "acceptance", "--input", source, "--max", "3", "--dock-work-orders", output,
+    cli, "acceptance", "--input", source, "--max", "3", "--dock-work-orders", output, ...options,
   ], { cwd, encoding: "utf8", env: { ...process.env, LC_ALL: "C", LANG: "C" } });
   assert.ifError(result.error);
   return { ...result, path: join(cwd, output) };
@@ -81,11 +81,12 @@ test("dated work orders sort shifts and keep ready and held lots under the right
     '001250,"1,250",0,.95,,,Dock A,001001,05,WI-55, 12/7/2026 ',
     "L-HOLD-1,800,.005,.02,,,Dock A,BR-801,Rev D,WI-801,2026/12/7",
   ].join("\r\n");
-  const { status, stdout, stderr, path } = workOrders(t, input);
+  const { status, stdout, stderr, path } = workOrders(t, input, sheet, ["--date-order", "month-first"]);
   assert.equal(status, 1, stderr);
   assert.equal(stderr, "");
   assert.deepEqual(stdout.trimEnd().split(/\r?\n/), [
     "3 lots ready. 3 lots on hold. Sample 5 pcs from ready lots.",
+    'Grouped by date from column "RECEIVING  DATE".',
     `Dock work orders written to ${JSON.stringify(sheet)}.`,
   ]);
 
@@ -112,14 +113,13 @@ test("dated work orders sort shifts and keep ready and held lots under the right
 });
 
 test("dated work orders identify a missing or invalid date before writing", (t) => {
-  for (const date of [" ", "2026-02-29", "13/12/2026"]) {
+  for (const date of [" ", "2026-02-29", "12/32/2026"]) {
     const input = `${headers.join(",")},Receipt Date\n\nL-040,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,${date}\n`;
     const { status, stdout, stderr, path } = workOrders(t, input);
     assert.equal(status, 2, stderr);
     assert.equal(stdout, "");
     assert.ok(stderr.includes(JSON.stringify(source)));
     assert.match(stderr, /line 3, column 11 \(Receipt Date\).*Enter a valid date as YYYY-MM-DD/);
-    assert.match(stderr, /Convert day-first exports to YYYY-MM-DD/);
     assert.equal(existsSync(path), false);
   }
 });
@@ -141,15 +141,17 @@ test("dated work orders sort numbered docks naturally within each date", (t) => 
 test("work orders use Date to group receipts when Receipt Date is absent", (t) => {
   const input = [
     `\uFEFF${headers.join(",")}, DATE `,
-    "L-001,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,12/8/2026",
+    "L-001,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,12/18/2026",
     "L-002,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,2026-12-07",
   ].join("\r\n");
-  const { status, stderr, path } = workOrders(t, input);
+  const { status, stdout, stderr, path } = workOrders(t, input);
   assert.equal(status, 0, stderr);
-  const [, firstDay, secondDay] = readFileSync(path, "utf8").split(/^## /m);
+  assert.match(stdout, /^Grouped by date from column "DATE"\.$/m);
+  const [intro, firstDay, secondDay] = readFileSync(path, "utf8").split(/^## /m);
+  assert.match(intro, /^Grouped by date from column "DATE"\.$/m);
   assert.match(firstDay, /^2026-12-07 - Dock A\n/);
   assert.match(firstDay, /^\| L-002 \|/m);
-  assert.match(secondDay, /^2026-12-08 - Dock A\n/);
+  assert.match(secondDay, /^2026-12-18 - Dock A\n/);
   assert.match(secondDay, /^\| L-001 \|/m);
 });
 
@@ -163,14 +165,78 @@ test("work orders identify an invalid Date cell before writing", (t) => {
   assert.equal(existsSync(path), false);
 });
 
-test("work orders prefer Receiving Date over a generic Date column", (t) => {
+test("work orders report the receipt date header and ignore a generic Date column", (t) => {
+  for (const header of ["Receipt Date", "Receiving Date"]) {
+    const input = [
+      `${headers.join(",")},Date,${header}`,
+      "L-001,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,10/12/2026,2026-12-07",
+    ].join("\n");
+    const { status, stdout, stderr, path } = workOrders(t, input);
+    assert.equal(status, 0, stderr);
+    const grouping = `Grouped by date from column "${header}".`;
+    const markdown = readFileSync(path, "utf8");
+    assert.ok(stdout.trimEnd().split(/\r?\n/).includes(grouping));
+    assert.ok(markdown.split("\n").includes(grouping));
+    assert.deepEqual(markdown.match(/^## .+$/gm), ["## 2026-12-07 - Dock A"]);
+  }
+});
+
+test("work orders reject ambiguous dates even when a later row is day-first", (t) => {
+  for (const [header, dates] of [
+    ["Date", ["10/12/2026"]],
+    ["Date", ["10/12/2026", "13/12/2026"]],
+    ["Receiving Date", ["10-12-2026"]],
+  ]) {
+    const input = [
+      `${headers.join(",")},${header}`,
+      ...dates.map((date, index) => `L-${index},40,0,.95,,,Dock A,PL-4,Rev C,WI-70,${date}`),
+    ].join("\n");
+    const { status, stdout, stderr, path } = workOrders(t, input);
+    assert.equal(status, 2, stderr);
+    assert.equal(stdout, "");
+    assert.ok(stderr.includes(`${JSON.stringify(source)}, CSV line 2, column 11 (${header})`));
+    assert.match(stderr, /Ambiguous date.*Use --date-order month-first or --date-order day-first.*YYYY-MM-DD/);
+    assert.equal(existsSync(path), false);
+  }
+});
+
+test("work orders ask for day-first order before reading a day-first date", (t) => {
+  const input = `${headers.join(",")},Date\nL-040,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,13/12/2026\n`;
+  const { status, stdout, stderr, path } = workOrders(t, input);
+  assert.equal(status, 2, stderr);
+  assert.equal(stdout, "");
+  assert.match(stderr, /"receipts\.csv", CSV line 2, column 11 \(Date\).*13\/12\/2026.*--date-order day-first.*YYYY-MM-DD/);
+  assert.equal(existsSync(path), false);
+});
+
+test("work orders apply explicit day-first order without changing year-first dates", (t) => {
   const input = [
-    `${headers.join(",")},Date,Receiving Date`,
-    "L-001,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,2026-12-08,2026-12-07",
+    `${headers.join(",")},Date`,
+    "L-001,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,10/12/2026",
+    "L-002,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,13/12/2026",
+    "L-003,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,2026-12-08",
   ].join("\n");
-  const { status, stderr, path } = workOrders(t, input);
+  const { status, stderr, path } = workOrders(t, input, sheet, ["--date-order", "day-first"]);
   assert.equal(status, 0, stderr);
-  assert.deepEqual(readFileSync(path, "utf8").match(/^## .+$/gm), ["## 2026-12-07 - Dock A"]);
+  assert.deepEqual(readFileSync(path, "utf8").match(/^## .+$/gm), [
+    "## 2026-12-08 - Dock A", "## 2026-12-10 - Dock A", "## 2026-12-13 - Dock A",
+  ]);
+});
+
+test("work orders reject dates that conflict with the selected order", (t) => {
+  const input = `${headers.join(",")},Receipt Date\nL-040,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,12/13/2026\n`;
+  const { status, stdout, stderr, path } = workOrders(t, input, sheet, ["--date-order", "day-first"]);
+  assert.equal(status, 2, stderr);
+  assert.equal(stdout, "");
+  assert.match(stderr, /"receipts\.csv", CSV line 2, column 11 \(Receipt Date\).*day-first.*YYYY-MM-DD/);
+  assert.equal(existsSync(path), false);
+});
+
+test("work orders reject an invalid date-order option", (t) => {
+  const { status, stderr, path } = workOrders(t, headers.join(","), sheet, ["--date-order", "auto"]);
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /Use --date-order month-first or --date-order day-first/);
+  assert.equal(existsSync(path), false);
 });
 
 test("dock work orders reject incomplete floor information before writing", (t) => {

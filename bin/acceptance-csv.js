@@ -66,21 +66,41 @@ function readRecord(text, cursor, csvError, headers = []) {
   }
 }
 
-function receiptDay(value) {
+function receiptDay(value, order = "month-first") {
   const yearFirst = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})$/.exec(value);
-  const monthFirst = /^(\d{1,2})([-/])(\d{1,2})\2(\d{4})$/.exec(value);
-  if (!yearFirst && !monthFirst) return;
-  const [year, month, day] = yearFirst
+  const yearLast = /^(\d{1,2})([-/])(\d{1,2})\2(\d{4})$/.exec(value);
+  if (!yearFirst && !yearLast) return;
+  const [year, first, second] = yearFirst
     ? [yearFirst[1], yearFirst[3], yearFirst[4]]
-    : [monthFirst[4], monthFirst[1], monthFirst[3]];
+    : [yearLast[4], yearLast[1], yearLast[3]];
   if (year === "0000") return;
+  const [month, day] = yearLast && order === "day-first" ? [second, first] : [first, second];
   const iso = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
   const date = new Date(`${iso}T00:00:00Z`);
   if (Number.isFinite(date.getTime()) && date.toISOString().startsWith(`${iso}T`)) return iso;
 }
 
+function workOrderReceiptDay(value, order, error) {
+  const day = receiptDay(value, order);
+  if (order !== undefined) {
+    if (day !== undefined) return day;
+    const format = order === "day-first" ? "D/M/YYYY" : "M/D/YYYY";
+    throw error(`Enter a valid ${order} date as ${format}, or use YYYY-MM-DD.`);
+  }
+
+  const dayFirst = receiptDay(value, "day-first");
+  if (dayFirst !== undefined && dayFirst !== day) {
+    const correction = day === undefined
+      ? `Date ${JSON.stringify(value)} is day-first. Use --date-order day-first to read this column.`
+      : `Ambiguous date ${JSON.stringify(value)}. Use --date-order month-first or --date-order day-first to match the column.`;
+    throw error(`${correction} You can also convert dates to YYYY-MM-DD.`);
+  }
+  if (day === undefined) throw error("Enter a valid date as YYYY-MM-DD, YYYY/M/D, or M/D/YYYY.");
+  return day;
+}
+
 export function parseAcceptanceCsv(text, source = "CSV", {
-  handoff = false, dockSummary = false, signoff = false, dailyDockSummary = false, dockWorkOrders = false,
+  handoff = false, dockSummary = false, signoff = false, dailyDockSummary = false, dockWorkOrders = false, dateOrder,
 } = {}) {
   function csvError(line, column, message, header) {
     const label = header && (handoff || header === "lot_id" || Object.hasOwn(planFields, header)) ? ` (${header})` : "";
@@ -170,6 +190,7 @@ export function parseAcceptanceCsv(text, source = "CSV", {
   const checkColumn = headerColumns.get("check_seconds");
   const receiptDateColumn = headerColumns.get("receipt_date");
   const dateColumn = receiptDateColumn ?? (dockWorkOrders ? headerColumns.get("date") : undefined);
+  const dateHeader = dateColumn === undefined ? undefined : headerRecord.fields[dateColumn - 1].value.trim();
   const setupColumn = headerColumns.get("setup_minutes");
   const records = [];
   const lotIdLines = new Map();
@@ -249,11 +270,17 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     }
     if (dailyDockSummary || (dockWorkOrders && dateColumn !== undefined)) {
       const date = fields[dateColumn - 1];
-      record.receiptDay = receiptDay(date.value.trim());
+      const value = date.value.trim();
+      if (dockWorkOrders) {
+        record.receiptDay = workOrderReceiptDay(value, dateOrder,
+          (message) => csvError(date.line, dateColumn, message, dateHeader));
+        record.receiptDateHeader = dateHeader;
+      } else {
+        record.receiptDay = receiptDay(value);
+      }
       if (record.receiptDay === undefined) {
-        const label = receiptDateColumn === undefined ? "Date" : "Receipt Date";
         throw csvError(date.line, dateColumn, "Enter a valid date as YYYY-MM-DD, YYYY/M/D, or M/D/YYYY. "
-          + "Convert day-first exports to YYYY-MM-DD.", label);
+          + "Convert day-first exports to YYYY-MM-DD.", "Receipt Date");
       }
     }
     if (dailyDockSummary) {

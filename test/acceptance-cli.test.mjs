@@ -12,6 +12,13 @@ const run = (...args) => spawnSync(process.execPath, [cli, "acceptance", ...args
   encoding: "utf8",
 });
 
+test("acceptance explains that date order applies to dock work orders", () => {
+  const { status, stdout, stderr } = run("--input", example, "--date-order", "day-first");
+  assert.equal(status, 2, stderr);
+  assert.equal(stdout, "");
+  assert.match(stderr, /Use --date-order with --dock-work-orders/);
+});
+
 test("the receiving specification prints an inspection rule and the attained risks", () => {
   const { status, stdout, stderr } = run("--input", example);
   assert.equal(status, 0, stderr);

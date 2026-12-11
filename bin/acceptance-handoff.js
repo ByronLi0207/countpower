@@ -152,7 +152,9 @@ const heldHeaders = ["Inspection Lot", "Part", "Spec Revision"];
 const readyHeaders = [...heldHeaders, "Inspection Instruction", "Random Sample", "Accept At Most", "Reject At Least"];
 
 function dockWorkOrders(path, reports, cap, source, conclusion) {
-  const dated = reports[0].record.receiptDay !== undefined;
+  const { receiptDateHeader } = reports[0].record;
+  const dated = receiptDateHeader !== undefined;
+  const grouping = dated ? `Grouped by date from column ${JSON.stringify(receiptDateHeader)}.` : undefined;
   const groups = new Map();
   for (const { record, result: { plan } } of reports) {
     const heading = dated ? `${record.receiptDay} - ${record.dock}` : record.dock;
@@ -167,6 +169,7 @@ function dockWorkOrders(path, reports, cap, source, conclusion) {
   const sourceName = source === "-" ? "standard input" : markdownText(JSON.stringify(source));
   const lines = [
     "# Dock work orders", "", conclusion, "", `Input ${sourceName}. Tool version \`${ENGINE_VERSION}\`.`,
+    ...(grouping === undefined ? [] : [markdownText(grouping)]),
     `Sample cap of ${cap} pcs per lot. Sample and defect counts are in pieces.`,
     "Draw a random sample without replacement from each ready lot. Apply the decision counts to the defective pieces found.",
     "Send held lots to a quality supervisor.", "",
@@ -185,7 +188,7 @@ function dockWorkOrders(path, reports, cap, source, conclusion) {
         held.map(markdownRow).join("\n"), "");
     }
   }
-  return { path, label: "Dock work orders", contents: lines.join("\n") };
+  return { path, label: "Dock work orders", contents: lines.join("\n"), grouping };
 }
 
 function reportCsv(headers, cells) {
@@ -238,6 +241,9 @@ export function writeAcceptanceReports(destinations, reports, cap, source) {
     }
   }
   console.log(conclusion);
-  for (const { path, label } of files) console.log(`${label} written to ${JSON.stringify(path)}.`);
+  for (const { path, label, grouping } of files) {
+    if (grouping !== undefined) console.log(grouping);
+    console.log(`${label} written to ${JSON.stringify(path)}.`);
+  }
   return hold === 0 ? 0 : 1;
 }
