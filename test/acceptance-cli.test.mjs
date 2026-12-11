@@ -102,6 +102,17 @@ test("acceptance flags default either risk independently", () => {
   assert.match(consumerOverride.stdout, /^AQL 0.01, LTPD 0.05, alpha 0.05, beta 0.15$/m);
 });
 
+test("acceptance explains how to enter a one-percent AQL", async (t) => {
+  for (const aql of ["1", "1%"]) {
+    await t.test(`--aql ${aql}`, () => {
+      const { status, stdout, stderr } = run("--aql", aql, "--ltpd", "0.05");
+      assert.equal(status, 2, stderr);
+      assert.equal(stdout, "");
+      assert.match(stderr, /--aql: .*0\.01 for 1%/);
+    });
+  }
+});
+
 test("acceptance CSV defaults omitted risk columns and blank risk cells", () => {
   for (const input of ["aql,ltpd\n0.01,0.05\n", "aql,alpha,ltpd,beta\n0.01,,0.05,\n"]) {
     const { status, stdout, stderr } = spawnSync(
@@ -182,7 +193,7 @@ test("acceptance rejects malformed UTF-8 in files and standard input", (t) => {
   const fromPipe = spawnSync(process.execPath, [cli, "acceptance", "--input", "-"], {
     encoding: "utf8", input: readFileSync(path),
   });
-  for (const [result, source] of [[fromFile, path], [fromPipe, "standard input"]]) {
+  for (const [result, source] of [[fromFile, JSON.stringify(path)], [fromPipe, "standard input"]]) {
     assert.equal(result.status, 2, source);
     assert.equal(result.stdout, "");
     assert.ok(result.stderr.includes(source));
@@ -193,6 +204,41 @@ test("acceptance rejects malformed UTF-8 in files and standard input", (t) => {
 const csvHeader = "status,part,lot_id,input_line,lot_size,sample_size,acceptance_number,"
   + "aql_defective_count,producer_risk,ltpd_defective_count,consumer_risk";
 
+test("acceptance --csv flags a quantity before planning without a lot size", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "countpower-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "lots.csv");
+
+  writeFileSync(path, "Part Number,Lot Number,Quantity,AQL,LTPD\nSEAL-8,000200,200,.025,.05\n");
+  const missingSize = run("--input", path, "--csv");
+  assert.equal(missingSize.status, 2);
+  assert.equal(missingSize.stdout, "");
+  assert.ok(missingSize.stderr.includes(JSON.stringify(path)), missingSize.stderr);
+  assert.match(missingSize.stderr, /CSV line 2, column 3:.*"Quantity".*rename.*"Lot Size"/i);
+
+  writeFileSync(path, "Qty,Lot Size,AQL,LTPD\n1200,1200,.01,.05\n200,,.025,.05\n");
+  const blankSize = run("--input", path, "--csv");
+  assert.equal(blankSize.status, 2);
+  assert.equal(blankSize.stdout, "");
+  assert.match(blankSize.stderr, /CSV line 3, column 1:.*"Qty".*enter.*"Lot Size" \(column 2\)/i);
+
+  writeFileSync(path, "Quantity,Lot Size,AQL,LTPD\n200,200,.025,.05\n,,.025,.05\n");
+  const explicitSize = run("--input", path, "--csv");
+  assert.equal(explicitSize.status, 0, explicitSize.stderr);
+  assert.equal(explicitSize.stderr, "");
+  assert.match(explicitSize.stdout, /^met,,,2,200,146,5,/m);
+  assert.match(explicitSize.stdout, /^met,,,3,,492,18,/m);
+});
+
+test("acceptance --csv preserves leading zeros from a Lot Number header", () => {
+  const input = "\uFEFFPart,Lot Number,Lot Size,AQL,LTPD\r\nSeal,000200,200,.025,.05\r\n";
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath, [cli, "acceptance", "--input", "-", "--csv"], { encoding: "utf8", input },
+  );
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /^met,Seal,000200,2,200,146,5,/m);
+});
+
 test("acceptance --csv rejects conflicting lot ID headers", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "countpower-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -202,7 +248,7 @@ test("acceptance --csv rejects conflicting lot ID headers", (t) => {
   const { status, stdout, stderr } = run("--input", path, "--csv");
   assert.equal(status, 2);
   assert.equal(stdout, "");
-  assert.ok(stderr.includes(path), stderr);
+  assert.ok(stderr.includes(JSON.stringify(path)), stderr);
   assert.match(stderr, /line 1, column 3 \(lot_id\): Duplicate header\. Keep either this column or column 2 for "lot_id"\./);
 });
 
@@ -291,7 +337,7 @@ test("acceptance --csv locates missing and bad cells in the input file", (t) => 
     const { status, stdout, stderr } = run("--input", path, "--csv");
     assert.equal(status, 2);
     assert.equal(stdout, "");
-    assert.ok(stderr.includes(path), stderr);
+    assert.ok(stderr.includes(JSON.stringify(path)), stderr);
     assert.match(stderr, message);
   }
 });

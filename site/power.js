@@ -19,7 +19,7 @@ function integer(value, field, name, min, max) {
   return value;
 }
 
-function decimal(value, field, name) {
+function decimal(value, field, name, hint = "") {
   if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1) {
     const fixed = value.toFixed(12);
     if (Number(fixed) === value) value = fixed;
@@ -27,13 +27,13 @@ function decimal(value, field, name) {
   const match = typeof value === "string"
     && /^(?:(0|1)(?:\.(\d{0,12}))?|\.(\d{1,12}))$/.exec(value.trim());
   if (!match) {
-    throw inputError(field, `${name} must be a decimal from 0 to 1 with at most 12 decimal places.`);
+    throw inputError(field, `${name} must be a decimal from 0 to 1 with at most 12 decimal places.${hint}`);
   }
   const fraction = match[2] ?? match[3] ?? "";
   const denominator = 10n ** BigInt(fraction.length);
   const numerator = BigInt(match[1] ?? "0") * denominator + BigInt(fraction || "0");
   if (numerator > denominator) {
-    throw inputError(field, `${name} must be between 0 and 1.`);
+    throw inputError(field, `${name} must be between 0 and 1.${hint}`);
   }
   let a = denominator;
   let b = numerator;
@@ -318,8 +318,12 @@ export function planAcceptanceSampling({
     : integer(lotSize, "populationSize", "Lot size", 1, MAX_POPULATION_SIZE);
   const maxN = Math.min(population ?? MAX_ACCEPTANCE_SAMPLE_SIZE,
     integer(maxSampleSize, "maxSampleSize", "Maximum sample size", 1, MAX_ACCEPTANCE_SAMPLE_SIZE));
-  const acceptable = decimal(aql, "aql", "AQL");
+  const aqlHint = " Enter 0.01 for 1%.";
+  const acceptable = decimal(aql, "aql", "AQL", aqlHint);
   const intolerable = decimal(ltpd, "ltpd", "LTPD");
+  if (acceptable.numerator === acceptable.denominator) {
+    throw inputError("aql", `AQL must be less than 1 because LTPD must be greater than AQL.${aqlHint}`);
+  }
   if (compare(acceptable, intolerable) >= 0n) {
     throw inputError("ltpd", "LTPD must be greater than AQL.");
   }

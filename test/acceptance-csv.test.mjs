@@ -54,6 +54,24 @@ test("acceptance CSV identifies missing and ambiguous headers", () => {
   assert.throws(() => parseAcceptanceCsv("aql,ltpd,alpha,beta,AQL"), /CSV line 1, column 5 \(aql\):.*duplicate/i);
 });
 
+test("acceptance CSV lists all missing required headers for each report", () => {
+  for (const [options, required] of [
+    [{}, ['"aql"', '"ltpd"']],
+    [{ handoff: true }, ['"aql"', '"ltpd"', '"Inspection Lot"', '"Received Qty (pcs)"']],
+    [{ handoff: true, dockSummary: true }, [
+      '"aql"', '"ltpd"', '"Inspection Lot"', '"Received Qty (pcs)"', '"Receiving Dock"', '"Check (s/pc)"',
+    ]],
+  ]) {
+    const names = required.join(", ");
+    assert.throws(() => parseAcceptanceCsv("Part\nSeal", "lots.csv", options), {
+      message: `lots.csv line 1, column 2: Add the missing required columns ${names}.`,
+    });
+    assert.throws(() => parseAcceptanceCsv("", "lots.csv", options), {
+      message: `lots.csv line 1, column 1: Expected a header row. Add the required columns ${names}.`,
+    });
+  }
+});
+
 test("acceptance CSV locates malformed fields and incomplete rows", () => {
   const header = "lot_size,aql,ltpd,alpha,beta\r\n\r\n";
   const problems = [

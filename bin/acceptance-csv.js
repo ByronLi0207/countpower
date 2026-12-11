@@ -1,9 +1,10 @@
 const requiredHeaders = ["aql", "ltpd"];
 const planFields = { aql: "aql", ltpd: "ltpd", alpha: "alpha", beta: "beta", lot_size: "populationSize" };
 const headerAliases = new Map([
-  ["lot_id", "lot_id"], ["lot_size", "lot_size"],
+  ["lot_id", "lot_id"], ["lot_number", "lot_id"], ["lot_size", "lot_size"],
   ["producer_risk", "alpha"], ["consumer_risk", "beta"],
 ]);
+const quantityHeaders = new Set(["quantity", "qty", "received_quantity", "received_qty", "received_qty_(pcs)", "lot_size_(pcs)"]);
 const handoffAliases = new Map([
   ["inspection_lot", "lot_id"], ["received_qty_(pcs)", "lot_size"], ["lot_size_(pcs)", "lot_size"],
   ["inspection_instruction", "inspection_instruction"],
@@ -66,14 +67,22 @@ export function parseAcceptanceCsv(text, source = "CSV", { handoff = false, dock
     const label = header && (handoff || header === "lot_id" || Object.hasOwn(planFields, header)) ? ` (${header})` : "";
     return new Error(`${source} line ${line}, column ${column}${label}: ${message}`);
   }
+  const requiredColumns = requiredHeaders.map((header) => [header, header]);
+  if (handoff) requiredColumns.push(["lot_id", "Inspection Lot"], ["lot_size", "Received Qty (pcs)"]);
+  if (dockSummary) requiredColumns.push(["receiving_dock", "Receiving Dock"], ["check_seconds", "Check (s/pc)"]);
   text = text.replace(/^\uFEFF/, "");
   const cursor = { position: 0, line: 1 };
   const headerRecord = readRecord(text, cursor, csvError);
-  if (!headerRecord) throw csvError(1, 1, "Expected a header row. Add aql and ltpd column names.");
+  if (!headerRecord) {
+    const names = requiredColumns.map(([, name]) => JSON.stringify(name)).join(", ");
+    throw csvError(1, 1, `Expected a header row. Add the required columns ${names}.`);
+  }
 
-  const headers = headerRecord.fields.map(({ value }) => {
+  const quantityColumns = [];
+  const headers = headerRecord.fields.map(({ value }, index) => {
     const header = value.trim().toLowerCase();
     const normalized = header.replace(/[^\S\r\n]+/g, "_");
+    if (!handoff && quantityHeaders.has(normalized)) quantityColumns.push(index + 1);
     if (dockSummary && normalized === "check_(s/pc)") return "check_seconds";
     return (handoff ? handoffAliases.get(normalized) : undefined) ?? headerAliases.get(normalized) ?? header;
   });
@@ -87,29 +96,26 @@ export function parseAcceptanceCsv(text, source = "CSV", { handoff = false, dock
     headerColumns.set(header, index + 1);
   }
 
+  const missing = requiredColumns.filter(([header]) => !headerColumns.has(header));
+  if (missing.length) {
+    const names = missing.map(([, name]) => JSON.stringify(name)).join(", ");
+    const plural = missing.length === 1 ? "" : "s";
+    const message = `Add the missing required column${plural} ${names}.`;
+    if (source === "CSV" && !handoff && !dockSummary) throw new Error(`${source} line ${headerRecord.line}: ${message}`);
+    const [header] = missing[0];
+    const label = missing.length === 1 && requiredHeaders.includes(header) ? header : undefined;
+    throw csvError(headerRecord.endLine, headers.length + 1, message, label);
+  }
+
   const columns = {};
   for (const [header, name] of Object.entries(planFields)) {
     if (headerColumns.has(header)) columns[name] = headerColumns.get(header);
-    else if (requiredHeaders.includes(header)) {
-      const message = `Add the missing required column "${header}".`;
-      if (source !== "CSV") throw csvError(headerRecord.endLine, headers.length + 1, message, header);
-      throw new Error(`${source} line ${headerRecord.line}: ${message}`);
-    }
   }
-
   const partColumn = headerColumns.get("part");
   const lotIdColumn = headerColumns.get("lot_id");
   const handoffColumns = handoffFields.map((field) => headerColumns.get(field));
-  if (handoff && (lotIdColumn === undefined || columns.populationSize === undefined)) {
-    const header = lotIdColumn === undefined ? "Inspection Lot" : "Received Qty (pcs)";
-    throw csvError(headerRecord.endLine, headers.length + 1, `Add the missing required column "${header}".`);
-  }
   const dockColumn = headerColumns.get("receiving_dock");
   const checkColumn = headerColumns.get("check_seconds");
-  if (dockSummary && (dockColumn === undefined || checkColumn === undefined)) {
-    const header = dockColumn === undefined ? "Receiving Dock" : "Check (s/pc)";
-    throw csvError(headerRecord.endLine, headers.length + 1, `Add the missing required column "${header}".`);
-  }
   const records = [];
   for (let row = readRecord(text, cursor, csvError, headers); row; row = readRecord(text, cursor, csvError, headers)) {
     const { line, endLine, fields } = row;
@@ -140,6 +146,17 @@ export function parseAcceptanceCsv(text, source = "CSV", { handoff = false, dock
       if (cell.line !== line) {
         fieldLines ??= {};
         fieldLines[name] = cell.line;
+      }
+    }
+    if (settings.populationSize === undefined) {
+      const column = quantityColumns.find((number) => fields[number - 1].value.trim() !== "");
+      if (column !== undefined) {
+        const quantity = JSON.stringify(headerRecord.fields[column - 1].value.trim());
+        const correction = columns.populationSize === undefined
+          ? 'If it gives the lot size in pieces, rename the column to "Lot Size".'
+          : `Enter the lot size in pieces in "Lot Size" (column ${columns.populationSize}).`;
+        throw csvError(fields[column - 1].line, column, `${quantity} has a value but the lot size is missing. `
+          + `${correction} Clear the quantity cell to plan for independent trials.`);
       }
     }
     const record = { line, columns, settings };

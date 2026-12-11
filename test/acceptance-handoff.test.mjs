@@ -99,6 +99,18 @@ test("the finite-lot cutoff agrees with hand counts of equally likely samples", 
   }
 });
 
+test("the inspection sheet accepts Lot Number as the lot identifier", (t) => {
+  const input = `\uFEFF${header.replace("Inspection Lot", "Lot Number")}\r\n000008,8,.3,.6,.15,.30\r\n`;
+  const paths = files(t, input);
+  const { status, stderr } = handoff(paths);
+  assert.equal(status, 0, stderr);
+
+  const [columns, cells] = readFileSync(paths.sheet, "utf8").slice(1).split("\r\n").map((line) => line.split(","));
+  const report = Object.fromEntries(columns.map((name, index) => [name, cells[index]]));
+  assert.equal(report["Inspection Lot"], "000008");
+  assert.equal(report["Random Sample (pcs)"], "3");
+});
+
 test("the CSV sheet only includes decision columns with a value in the run", (t) => {
   const paths = files(t, `${header}\n${smallLot}\n`);
   const { status, stderr } = handoff(paths, "--max", "2");
@@ -270,7 +282,7 @@ test("the combined export validates both report paths and the dock columns befor
   for (const [dockPath, message] of [
     [alias, /Choose different paths for --handoff and --dock-summary/],
     [`${docks}.txt`, /Give --dock-summary a new file path ending in .csv or .md/],
-    [docks, /line 1, column 7.*Add the missing required column "Receiving Dock"/],
+    [docks, /line 1, column 7.*Add the missing required columns "Receiving Dock", "Check \(s\/pc\)"/],
   ]) {
     const { status, stdout, stderr } = handoff(paths, "--max", "3", "--dock-summary", dockPath);
     assert.equal(status, 2);

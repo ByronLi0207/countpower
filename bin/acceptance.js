@@ -15,20 +15,23 @@ const usage = `Usage:
   countpower acceptance --input <file.csv> [--max <n>] --handoff <file.csv|file.md> --dock-summary <file.csv|file.md>
   countpower acceptance --aql <p> --ltpd <p> [--alpha <p>] [--beta <p>] [--size <N>] [--max <n>] [--csv] [--details]
 
-CSV headers: required aql and ltpd, optional alpha, beta, and lot_size.
+CSV headers: required aql and ltpd, optional alpha, beta, and lot_size (Lot Size).
 Omitted risks or blank CSV risk cells use alpha ${DEFAULT_ACCEPTANCE_ALPHA} and beta ${DEFAULT_ACCEPTANCE_BETA}.
 Use --input - to read CSV from standard input. Quote CSV fields that contain commas.
 A blank lot_size or omitted --size uses the binomial model.
-Use decimal fractions for quality levels and risks. Finite lots use floor(N * AQL)
+If a CSV row gives a Quantity, use Lot Size for the number of pieces in the lot.
+Use decimal fractions for quality levels and risks, such as 0.01 for 1%.
+Finite lots use floor(N * AQL)
 and ceil(N * LTPD) as the numbers of defective items at the two risk limits.
 The maximum sample size defaults to ${MAX_ACCEPTANCE_SAMPLE_SIZE}. Use --max to set a lower limit.
 For a finite lot, the search also stops at the lot size.
 Use --csv for one result row per plan specification, with optional part and
-lot_id values from the input CSV and the input line number.
+lot_id (Lot ID or Lot Number) values from the input CSV and the input line number.
 Use --details to show the inputs and acceptance probabilities (on standard
 error when combined with --csv).
 Use --handoff to write a new inspection sheet for finite lots and check held
-lots for a larger plan. Include Inspection Lot and Received Qty (pcs) columns.
+lots for a larger plan. Include Inspection Lot (or Lot ID or Lot Number) and
+Received Qty (pcs) or Lot Size.
 The handoff CSV includes the sample cap and calculated risks for ready lots.
 Use --dock-summary for sample pieces, direct check hours, and held lots by dock.
 Include the handoff columns above plus Receiving Dock and Check (s/pc).

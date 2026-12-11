@@ -315,12 +315,18 @@ LTPD,0.064516129,2,0.096774194
 
 A UTF-8 CSV has one plan specification per row. Use `aql` and `ltpd` headers.
 Optional headers are `lot_size`, `alpha`, `beta`, `part` and `lot_id`.
-Headers ignore case and surrounding spaces. `Lot Size` and `Lot ID` also work.
+Headers ignore case and surrounding spaces. Use `Lot Size` for `lot_size`
+and `Lot ID` or `Lot Number` for `lot_id`.
 Use `Producer Risk` or `producer_risk` for `alpha` and `Consumer Risk` or
 `consumer_risk` for `beta`. Use one header for each field.
 In quoted numbers such as `"1,200"`, commas separate thousands and a period marks decimals.
-Leave lot size blank for the binomial model.
-A blank risk uses its default. The planner ignores extra columns.
+For sampling from a shipment, enter its total number of pieces in `Lot Size`.
+If `Quantity` gives that total, rename it to `Lot Size`. A populated `Quantity`,
+`Qty`, `Received Quantity`, `Received Qty`, `Received Qty (pcs)` or `Lot Size (pcs)`
+cell requires a lot size in the same row. Other extra columns are ignored.
+For independent trials, omit the lot size or leave it and any of those quantity
+cells blank. Enter quality levels and risks as decimal fractions, such as `0.01`
+for 1%. A blank risk uses its default.
 
 Run from the cloned repository root. [The example](../examples/receiving-lots.csv) uses two synthetic shipments.
 
@@ -412,7 +418,8 @@ A blank minimum for a held lot means no plan met both risk limits through 5,000 
 | L2611-002 | Rev 3 | Hold |  |  |  | 296 | 116 |
 
 Give each row an `Inspection Lot`, `Received Qty (pcs)`, `AQL` and `LTPD`.
-`Lot ID`, `Lot Size` and `Lot Size (pcs)` also work. Rates and risk limits are
+`Lot ID` and `Lot Number` also identify the lot. `Lot Size` and `Lot Size (pcs)`
+also give the lot size. Rates and risk limits are
 decimal fractions, such as `0.05` for 5%. Use `Producer Risk` and `Consumer Risk`
 or the usual `alpha` and `beta` columns. Blank risks use the usual defaults.
 If the input includes `Inspection Instruction`, the sheet copies it as written
