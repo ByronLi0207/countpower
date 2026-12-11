@@ -39,6 +39,8 @@ const percentFormats = Array.from({ length: 9 }, (_, index) => new Intl.NumberFo
   style: "percent", maximumFractionDigits: index + 2,
 }));
 const requestedPercentFormat = percentFormats.at(-1);
+const wholeNumberFormat = new Intl.NumberFormat("en");
+const populationRange = "a whole number from 1 to " + wholeNumberFormat.format(MAX_POPULATION_SIZE);
 let currentDesign = null;
 let currentSettingsKey = null;
 let activeWorker = null;
@@ -80,9 +82,14 @@ function applyDesignSettings(settings) {
   updateModelFields();
 }
 
+function wholeNumberText(value) {
+  const text = value.trim();
+  return /^\d{1,3}(?:,\d{3})+$/.test(text) ? text.replaceAll(",", "") : text;
+}
+
 function sampleLimit() {
   if (form.elements.model.value === "binomial") return MAX_SAMPLE_SIZE;
-  const value = populationSize.value.trim();
+  const value = wholeNumberText(populationSize.value);
   const population = Number(value);
   if (!/^\d+$/.test(value) || population < 1 || population > MAX_POPULATION_SIZE) return null;
   return Math.min(population, MAX_SAMPLE_SIZE);
@@ -91,7 +98,7 @@ function sampleLimit() {
 function updateSampleLimit() {
   const limit = sampleLimit();
   const hint = field("maximum-hint");
-  const message = limit === null ? "Enter a valid population size to see the limit."
+  const message = limit === null ? "Enter " + populationRange + " to see the sample limit."
     : "The current limit is " + limit + (limit === 1 ? " draw." : " draws.");
   if (hint.textContent !== message) hint.textContent = message;
   useLimitButton.disabled = limit === null;
@@ -332,8 +339,9 @@ function renderResults() {
   const finite = settings.model === "hypergeometric";
   const parameter = finite ? "K" : "p";
   const nullComparison = settings.direction === "greater" ? "≤" : "≥";
-  const nullValue = finite ? Number(settings.nullValue) : settings.nullValue;
-  const alternativeValue = finite ? Number(settings.alternativeValue) : settings.alternativeValue;
+  const parameterFormat = finite ? wholeNumberFormat : requestedPercentFormat;
+  const nullValue = parameterFormat.format(Number(settings.nullValue));
+  const alternativeValue = parameterFormat.format(Number(settings.alternativeValue));
   field("result-model").textContent = finite ? "Finite population" : "Binomial";
   field("minimum-sample-size").textContent = firstMeeting?.sampleSize ?? "None";
   field("sample-caption").textContent = firstMeeting ? "First to reach " + targetLabel : "Through n = " + settings.maxSampleSize;
@@ -349,7 +357,7 @@ function renderResults() {
   field("result-null").textContent = "H₀: " + parameter + " " + nullComparison + " " + nullValue;
   field("result-alternative").textContent = parameter + " = " + alternativeValue;
   const parameterMeaning = finite
-    ? "K counts marked items in the whole lot (N = " + settings.populationSize + ")."
+    ? "K counts marked items in the whole lot (N = " + wholeNumberFormat.format(settings.populationSize) + ")."
     : "p is the common success probability.";
   field("hypothesis-note").textContent = parameterMeaning
     + " Attained α is the chance of rejecting at the null boundary. Power is the chance of rejecting at the planning alternative.";
@@ -374,7 +382,10 @@ function showCalculationError(error, inputs, matchesCurrent) {
     placeholder.hidden = false;
     if (!error.field) return;
   }
-  errorMessage.textContent = error.message + (matchesCurrent ? " The previous result still matches these inputs." : "");
+  const message = error.field === "populationSize"
+    ? "For population size, enter " + populationRange + ", such as 2,000."
+    : error.message;
+  errorMessage.textContent = message + (matchesCurrent ? " The previous result still matches these inputs." : "");
   errorMessage.hidden = false;
   const input = inputs[error.field];
   if (input) {
@@ -391,7 +402,9 @@ function runDesign() {
   const settings = {
     model,
     direction: form.elements.direction.value,
-    ...Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value.trim()])),
+    ...Object.fromEntries(Object.entries(inputs).map(([name, input]) => [
+      name, input.inputMode === "numeric" ? wholeNumberText(input.value) : input.value.trim(),
+    ])),
   };
   const settingsKey = JSON.stringify(settings);
   if (settingsKey === pendingSettingsKey) return;
@@ -407,7 +420,7 @@ function runDesign() {
   const workerError = {
     message: currentDesign
       ? "The calculation could not start or finish. Try again."
-      : "CountPower could not start its calculation worker. Reload the page or try a current browser.",
+      : "The calculator could not start its calculation worker. Reload the page or try a current browser.",
   };
   try {
     const worker = new Worker(new URL("./design-worker.js", import.meta.url), { type: "module" });
@@ -490,7 +503,7 @@ auditSampleSize.addEventListener("input", clearAuditJumpError);
 auditJumpForm.addEventListener("submit", (event) => {
   event.preventDefault();
   if (auditSampleJump.disabled) return;
-  const text = auditSampleSize.value.trim();
+  const text = wholeNumberText(auditSampleSize.value);
   const size = Number(text);
   const maximum = currentDesign.rows.length;
   if (!/^\d+$/.test(text) || size < 1 || size > maximum) {

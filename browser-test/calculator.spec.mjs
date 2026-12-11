@@ -62,7 +62,11 @@ test("shows the finite-lot example and offers separate design and results downlo
     await expect(page.locator("#" + id)).toHaveAccessibleDescription(/whole-lot counts of marked items/);
   }
   await expect(page.getByRole("img", { name: "Power by sample size (rounded)" })).toBeVisible();
-  await expect(page.locator(".chart-marker-label")).toHaveText("n = 47 · Target met");
+  const chartLabel = page.locator(".chart-marker-label");
+  await expect(chartLabel).toHaveText("n = 47 · Target met");
+  const labelBottom = await chartLabel.evaluate((label) => label.getBoundingClientRect().bottom);
+  const curveTop = await page.locator(".chart-power").evaluate((curve) => curve.getBoundingClientRect().top);
+  expect(labelBottom).toBeLessThan(curveTop);
   await expect(page.locator("#audit-body tr")).toHaveCount(120);
   await expect(page.locator("#audit-body tr.first-meeting").getByRole("rowheader")).toHaveAccessibleName("47, selected design");
   await expect(page.locator("#fixed-sample-note")).toContainText("before observing outcomes");
@@ -81,7 +85,7 @@ test("explains a blocked calculator module and clears the message on reload", as
   await page.reload();
   const startup = page.locator("#startup-status");
   await expect(startup).toBeVisible();
-  await expect(startup).toContainText("CountPower could not start");
+  await expect(startup).toContainText("The calculator could not start");
   await expect(page.getByRole("button", { name: "Calculate design" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Open design JSON" })).toBeDisabled();
 
@@ -96,7 +100,7 @@ test("shows a startup message when initialization fails", async ({ page }) => {
   await page.reload();
   const startup = page.locator("#startup-status");
   await expect(startup).toBeVisible();
-  await expect(startup).toContainText("CountPower could not start");
+  await expect(startup).toContainText("The calculator could not start");
   await expect(page.locator("#result-content")).toBeHidden();
 });
 
@@ -123,6 +127,32 @@ test("keeps the same count meaning after editing the finite-lot example", async 
   await expect(page.getByRole("radio", { name: "Finite population" })).toBeChecked();
   await expect(page.locator("#null-count")).toHaveValue("10");
   await expect(rule).toContainText("marked items in the sample");
+});
+
+test("accepts grouped whole counts and explains malformed population sizes", async ({ page }) => {
+  const population = page.getByLabel("Population size");
+  const limit = page.getByRole("button", { name: "Use limit" });
+  const calculate = page.getByRole("button", { name: "Calculate design" });
+  const error = page.locator("#form-error");
+
+  await population.fill("20,00");
+  await expect(limit).toBeDisabled();
+  await calculate.click();
+  await expect(error).toContainText("enter a whole number from 1 to 1,000,000, such as 2,000");
+  await expect(population).toBeFocused();
+
+  await population.fill("2,000");
+  await expect(limit).toBeEnabled();
+  await expect(page.getByLabel("Maximum sample size")).toHaveAccessibleDescription(/current limit is 500 draws/i);
+  await page.locator("#null-count").fill("1,000");
+  await page.locator("#alternative-count").fill("1,200");
+  await calculate.click();
+  await expect(page.locator("#result-null")).toHaveText("H₀: K ≤ 1,000");
+  await expect(page.locator("#result-alternative")).toHaveText("K = 1,200");
+  await expect(error).toBeHidden();
+  expect(JSON.parse(await saveDesign(page))).toMatchObject({
+    populationSize: 2000, nullValue: 1000, alternativeValue: 1200,
+  });
 });
 
 test("keeps exact decimals when saving and opening a design", async ({ page }) => {
@@ -288,8 +318,8 @@ test("runs the binomial preset and displays a lower-tail cutoff", async ({ page 
   await expect(page.locator("#achieved-power")).toHaveText("80.48%");
   await expect(page.locator("#reject-rule")).toContainText("X ≥ 12");
   await expect(page.locator("#reject-rule")).toContainText("occurrences of the counted event in the sample");
-  await expect(page.locator("#result-null")).toHaveText("H₀: p ≤ 0.20");
-  await expect(page.locator("#result-alternative")).toHaveText("p = 0.40");
+  await expect(page.locator("#result-null")).toHaveText("H₀: p ≤ 20%");
+  await expect(page.locator("#result-alternative")).toHaveText("p = 40%");
   await expect(page.locator("#hypothesis-note")).toContainText("common success probability");
   await expect(page.locator("#fixed-sample-note")).toContainText("can inflate the false-alert rate");
 
@@ -300,8 +330,8 @@ test("runs the binomial preset and displays a lower-tail cutoff", async ({ page 
 
   await expect(page.locator("#minimum-sample-size")).toHaveText("35");
   await expect(page.locator("#reject-rule")).toContainText("X ≤ 23");
-  await expect(page.locator("#result-null")).toHaveText("H₀: p ≥ 0.80");
-  await expect(page.locator("#result-alternative")).toHaveText("p = 0.60");
+  await expect(page.locator("#result-null")).toHaveText("H₀: p ≥ 80%");
+  await expect(page.locator("#result-alternative")).toHaveText("p = 60%");
   await expect(page.locator("#audit-body tr.first-meeting")).toContainText("X ≤ 23");
 });
 

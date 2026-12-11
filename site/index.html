@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Plan an exact, one-sided test for a binomial count or a sample drawn without replacement from a finite population.">
   <meta name="theme-color" content="#ffffff">
-  <title>CountPower | Exact test design</title>
+  <title>countpower | Exact test design</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./ui.js"></script>
@@ -14,7 +14,7 @@
   <a class="skip-link" href="#main">Skip to calculator</a>
   <header class="site-header">
     <div class="shell header-content">
-      <a class="wordmark" href="./" aria-label="CountPower home">Count<span>Power</span></a>
+      <a class="wordmark" href="./" aria-label="countpower home">countpower</a>
       <nav aria-label="Page navigation">
         <a href="#audit">Results by sample size</a>
         <a href="#method">Method</a>
@@ -25,7 +25,7 @@
   <main class="shell" id="main">
     <div class="intro">
       <h1>Plan an exact count test</h1>
-      <p>Plan a fixed-sample, one-sided test with up to 500 draws. Find the smallest sample size within your configured search that reaches your target power and see its rejection rule.</p>
+      <p>Find how many items or trials you need to reach your target power for a one-sided count test. The calculator checks up to 500 draws and shows what count would trigger rejection of the null hypothesis.</p>
       <p>For a plan to accept or reject an incoming lot at two agreed defect rates, use the <a href="https://github.com/ByronLi0207/countpower/blob/main/docs/method.md#set-a-rule-for-one-lot">acceptance sampling command</a>.</p>
     </div>
 
@@ -64,7 +64,7 @@
             <label class="field" for="population-size">Population size <span class="symbol">N</span>
               <input type="text" inputmode="numeric" id="population-size" autocomplete="off" aria-describedby="population-hint" required>
             </label>
-            <p class="hint" id="population-hint">Enter a lot size from 1 to 1,000,000 items.</p>
+            <p class="hint" id="population-hint">Enter a lot size from 1 to 1,000,000 items. Commas are allowed, as in 2,000.</p>
             <div class="field-pair">
               <label class="field" for="null-count">Null boundary <span class="symbol">K₀</span>
                 <input type="text" inputmode="numeric" id="null-count" autocomplete="off" aria-describedby="whole-lot-hint" required>
@@ -231,7 +231,7 @@
         </div>
         <div>
           <dt>Exact rejection rule</dt>
-          <dd>At each sample size, CountPower chooses the largest one-sided tail with null probability at most α. Attained α is the modeled rejection probability at the null boundary. Power is the probability of the same event at the entered alternative.</dd>
+          <dd>At each sample size, the calculator chooses the largest one-sided tail with null probability at most α. Attained α is the modeled rejection probability at the null boundary. Power is the probability of the same event at the entered alternative.</dd>
         </div>
         <div>
           <dt>Minimum sample size</dt>
@@ -242,14 +242,14 @@
   </main>
 
   <footer class="shell footer">
-    <span>CountPower</span>
+    <span>countpower</span>
     <a href="#main">Back to calculator <span aria-hidden="true">↑</span></a>
   </footer>
   <script>
     window.addEventListener("load", function () {
       var startup = document.getElementById("startup-status");
       if (!startup.hidden) {
-        startup.textContent = "CountPower could not start. Reload the page or open it in a current browser with JavaScript enabled.";
+        startup.textContent = "The calculator could not start. Reload the page or open it in a current browser with JavaScript enabled.";
       }
     });
   </script>

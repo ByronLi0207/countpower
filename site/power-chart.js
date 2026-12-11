@@ -9,9 +9,10 @@ function chartElement(name, attributes, label) {
 
 export function renderPowerChart(chart, { title, rows, firstMeeting, selected, verdict, target, targetLabel, max }) {
   const width = Math.max(216, chart.clientWidth);
-  const height = 242;
+  const labelSpace = 20;
+  const height = 242 + labelSpace;
   const left = 39;
-  const top = 12;
+  const top = 12 + labelSpace;
   const bottom = height - 39;
   const right = width - 13;
   const x = (n) => max === 1 ? (left + right) / 2 : left + (right - left) * (n - 1) / (max - 1);
@@ -66,9 +67,8 @@ export function renderPowerChart(chart, { title, rows, firstMeeting, selected, v
     "data-sample-size": selected.sampleSize,
   }));
   const labelX = Math.max(left + 67, Math.min(markerX, right - 67));
-  const labelY = markerY < top + 18 ? markerY + 17 : markerY - 10;
   svg.append(chartElement("text", {
-    x: labelX, y: labelY, "text-anchor": "middle", class: "chart-marker-label",
+    x: labelX, y: labelSpace - 4, "text-anchor": "middle", class: "chart-marker-label",
   }, "n = " + selected.sampleSize + " · " + verdict));
   chart.replaceChildren(svg);
 }
