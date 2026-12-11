@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -21,7 +21,7 @@ function files(t, input, extension = "csv") {
 
 function handoff({ source, sheet }, ...options) {
   const result = spawnSync(process.execPath, [cli, "acceptance", "--input", source, "--handoff", sheet, ...options], {
-    encoding: "utf8",
+    encoding: "utf8", env: { ...process.env, LC_ALL: "C", LANG: "C" },
   });
   assert.ifError(result.error);
   return result;
@@ -65,12 +65,15 @@ test("the CSV sheet preserves lot metadata and reports the run's sample cap", (t
     "Received Qty (pcs)", "AQL (fraction)", "LTPD (fraction)", "Producer Risk Limit (fraction)",
     "Consumer Risk Limit (fraction)", "Status", "Random Sample (pcs)",
     "Accept At Most (defective pcs)", "Reject At Least (defective pcs)", "Minimum Sample (pcs)",
-    "Extra Sample Above Cap (pcs)", "Sample Cap (pcs)",
+    "Extra Sample Above Cap (pcs)", "Sample Cap (pcs)", "Producer Risk At AQL (fraction)", "Consumer Risk At LTPD (fraction)",
   ].join(","));
-  assert.equal(ready, '000001," WI-318 §2, Shore A 65–75 ",000102,"SUP, ""A""",Dock 1,Rév C,BR-01,2026-11-03,1250,0,.95,0.05,0.10,Ready,1,0,1,,,2');
-  assert.equal(overCap, "L-008,,PO-0103,SUP-9,Dock 2,Rev D,BR-03,11/4/2026,8,.3,.6,.15,.30,Hold,,,,3,1,2");
+  const lastComma = ready.lastIndexOf(",");
+  assert.equal(ready.slice(0, lastComma), '000001," WI-318 §2, Shore A 65–75 ",000102,"SUP, ""A""",Dock 1,Rév C,BR-01,2026-11-03,1250,0,.95,0.05,0.10,Ready,1,0,1,,,2,0');
+  // A single draw accepts the lot only if it selects one of the 62 nondefective pieces at LTPD.
+  assert.ok(Math.abs(Number(ready.slice(lastComma + 1)) - 62 / 1250) < 1e-12);
+  assert.equal(overCap, "L-008,,PO-0103,SUP-9,Dock 2,Rev D,BR-03,11/4/2026,8,.3,.6,.15,.30,Hold,,,,3,1,2,,");
   // With one defective piece at LTPD, even sampling 5,000 leaves a 1,000/6,000 chance of accepting.
-  assert.equal(exhausted, "L-016,,PO-0104,SUP-10,Dock 3,Rev E,BR-04,11/5/2026,6000,0,.0001,0.05,0.10,Hold,,,,,,2");
+  assert.equal(exhausted, "L-016,,PO-0104,SUP-10,Dock 3,Rev E,BR-04,11/5/2026,6000,0,.0001,0.05,0.10,Hold,,,,,,2,,");
 });
 
 test("the finite-lot cutoff agrees with hand counts of equally likely samples", (t) => {
@@ -89,6 +92,8 @@ test("the finite-lot cutoff agrees with hand counts of equally likely samples", 
   assert.equal(report["Random Sample (pcs)"], "3");
   assert.equal(report["Accept At Most (defective pcs)"], "1");
   assert.equal(report["Reject At Least (defective pcs)"], "2");
+  assert.ok(Math.abs(Number(report["Producer Risk At AQL (fraction)"]) - 6 / 56) < 1e-12);
+  assert.ok(Math.abs(Number(report["Consumer Risk At LTPD (fraction)"]) - 16 / 56) < 1e-12);
   for (const name of ["PO Number", "Inspection Instruction", "Minimum Sample (pcs)", "Extra Sample Above Cap (pcs)"]) {
     assert.ok(!columns.includes(name), `${name} has no value in this export`);
   }
@@ -102,7 +107,10 @@ test("the CSV sheet only includes decision columns with a value in the run", (t)
   const report = Object.fromEntries(columns.map((name, index) => [name, cells[index]]));
   assert.equal(report["Minimum Sample (pcs)"], "3");
   assert.equal(report["Extra Sample Above Cap (pcs)"], "1");
-  for (const name of ["Random Sample (pcs)", "Accept At Most (defective pcs)", "Reject At Least (defective pcs)"]) {
+  for (const name of [
+    "Random Sample (pcs)", "Accept At Most (defective pcs)", "Reject At Least (defective pcs)",
+    "Producer Risk At AQL (fraction)", "Consumer Risk At LTPD (fraction)",
+  ]) {
     assert.ok(!columns.includes(name), `${name} has no value in this export`);
   }
 });
@@ -206,6 +214,73 @@ test("dock Markdown gives run details once above the four-column table", (t) => 
   assert.match(table, /^\| Dock &#124; A \| 3 \| 0\.01 \| 0 \|$/m);
 });
 
+test("one run writes both reports for the same lots and sample cap", (t) => {
+  const paths = files(t, dockInput);
+  const docks = `${paths.sheet}.md`;
+  const { status, stdout, stderr } = handoff(paths, "--max", "3", "--dock-summary", docks);
+  assert.equal(status, 1, stderr);
+  assert.deepEqual(stdout.trimEnd().split(/\r?\n/), [
+    "2 lots ready. 2 lots on hold. Sample 4 pcs from ready lots.",
+    `Inspection sheet written to ${JSON.stringify(paths.sheet)}.`,
+    `Dock summary written to ${JSON.stringify(docks)}.`,
+  ]);
+  const csv = readFileSync(paths.sheet, "utf8");
+  assert.match(csv, /^\uFEFFInspection Lot,Receiving Dock,.+Sample Cap \(pcs\),Producer Risk At AQL \(fraction\),Consumer Risk At LTPD \(fraction\)\r\n/);
+  assert.match(csv, /^L-008,"Dock A, lane 1",.+,Ready,3,1,2,,,3,/m);
+  assert.match(csv, /^L-800,Dock B,.+,Hold,,,,296,293,3,,\r$/m);
+  const markdown = readFileSync(docks, "utf8");
+  assert.match(markdown, /Sample cap of 3 pcs per lot/);
+  assert.match(markdown, /^\| Dock A, lane 1 \| 4 \| 0\.85 \| 1 \|$/m);
+  assert.match(markdown, /^\| Dock B \| 0 \| 0\.00 \| 1 \|$/m);
+});
+
+test("the combined export succeeds when all lots are ready", (t) => {
+  const paths = files(t, `${dockHeader}\n${smallLot},Dock A,12\n`, "md");
+  const docks = `${paths.sheet}.csv`;
+  const { status, stdout, stderr } = dockSummary({ ...paths, sheet: docks }, "--handoff", paths.sheet, "--max", "3");
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(stdout.trimEnd().split(/\r?\n/), [
+    "1 lot ready. 0 lots on hold. Sample 3 pcs from ready lots.",
+    `Inspection sheet written to ${JSON.stringify(paths.sheet)}.`,
+    `Dock summary written to ${JSON.stringify(docks)}.`,
+  ]);
+  assert.match(readFileSync(paths.sheet, "utf8"), /^# Incoming inspection sheet/);
+  assert.match(readFileSync(docks, "utf8"), /\r\nDock A,3,0\.01,0\r\n$/);
+});
+
+test("a failed second report leaves the input and existing files intact", (t) => {
+  const paths = files(t, dockInput);
+  const existing = `${paths.sheet}.md`;
+  writeFileSync(existing, "Prior dock summary");
+  for (const dockPath of [existing, paths.source, join(`${paths.sheet}-missing`, "docks.md")]) {
+    const { status, stdout, stderr } = handoff(paths, "--max", "3", "--dock-summary", dockPath);
+    assert.equal(status, 2);
+    assert.equal(stdout, "");
+    assert.ok(stderr.includes(JSON.stringify(dockPath)));
+    assert.equal(existsSync(paths.sheet), false);
+  }
+  assert.equal(readFileSync(paths.source, "utf8"), dockInput);
+  assert.equal(readFileSync(existing, "utf8"), "Prior dock summary");
+});
+
+test("the combined export validates both report paths and the dock columns before writing", (t) => {
+  const paths = files(t, `${header}\n${smallLot}\n`);
+  const alias = `${dirname(paths.sheet)}${sep}.${sep}${basename(paths.sheet)}`;
+  const docks = `${paths.sheet}.md`;
+  for (const [dockPath, message] of [
+    [alias, /Choose different paths for --handoff and --dock-summary/],
+    [`${docks}.txt`, /Give --dock-summary a new file path ending in .csv or .md/],
+    [docks, /line 1, column 7.*Add the missing required column "Receiving Dock"/],
+  ]) {
+    const { status, stdout, stderr } = handoff(paths, "--max", "3", "--dock-summary", dockPath);
+    assert.equal(status, 2);
+    assert.equal(stdout, "");
+    assert.match(stderr, message);
+    assert.equal(existsSync(paths.sheet), false);
+    assert.equal(existsSync(dockPath), false);
+  }
+});
+
 test("bad dock input identifies the file, cell, and correction without writing a report", (t) => {
   for (const [input, message] of [
     [`${header},Receiving Dock\n`, /line 1, column 8.*Add.*Check \(s\/pc\)/i],
@@ -240,10 +315,6 @@ test("report exports require a batch input and their own CSV or Markdown output 
     }
   }
 
-  const mixed = dockSummary(paths, "--handoff", paths.sheet);
-  assert.equal(mixed.status, 2);
-  assert.equal(mixed.stdout, "");
-  assert.match(mixed.stderr, /Choose either --handoff or --dock-summary/);
   assert.equal(existsSync(paths.sheet), false);
   assert.equal(existsSync(invalidPath), false);
 });

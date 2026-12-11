@@ -478,8 +478,44 @@ Dock summary written to "dock-summary.md".
 | Dock A | 253 | 1.56 | 0 |
 | Dock B | 95 | 1.19 | 1 |
 
-Use a new `.csv` path to open the same four columns in Excel. Each run writes
-one report and exits with status 1 if any lot is on hold.
+Use a new `.csv` path to open the same four columns in Excel. The command
+writes the report and exits with status 1 if any lot is on hold.
+
+### Review a weekly plan for sign-off
+
+The [weekly receiving CSV](../examples/receiving-week.csv) has 72 synthetic
+lots across three docks. It includes PO and batch IDs, part numbers, spec
+revisions, quantities in pieces and check times in seconds per piece.
+Use `--handoff` for the sign-off CSV. Add `--dock-summary` with its own new
+path to get both reports from the same input and cap.
+
+```sh
+node bin/countpower.js acceptance --input examples/receiving-week.csv --max 180 --handoff week-handoff.csv --dock-summary week-docks.md
+```
+
+```text
+69 lots ready. 3 lots on hold. Sample 6927 pcs from ready lots.
+Inspection sheet written to "week-handoff.csv".
+Dock summary written to "week-docks.md".
+```
+
+For each ready lot, `Producer Risk At AQL (fraction)` is the chance of rejecting
+at AQL, and `Consumer Risk At LTPD (fraction)` is the chance of accepting at
+LTPD. Compare them with the risk limits on the same row. The example keeps PO
+`0019700` on lot `IQ-DEMO-001`, with a sample of 98, an accept count of 2,
+and risks of about 0.028253 and 0.099555. Held lots have blank risks. Lot
+`IQ-DEMO-008` needs at least 215 pieces, which is 35 above the 180-piece cap.
+
+The dock report shows the direct check time for ready lots.
+
+| Receiving Dock | Sample (pcs) | Direct Check Time (hours) | Lots on Hold |
+| --- | --- | --- | --- |
+| Dock A | 2291 | 35.70 | 1 |
+| Dock B | 2421 | 37.63 | 1 |
+| Dock C | 2215 | 34.36 | 1 |
+
+The command exits with status 1 because three lots are on hold. Both reports
+are ready to use. Choose a new name for each report when you rerun the command.
 
 ## Use the calculator in a browser
 

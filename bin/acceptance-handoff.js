@@ -23,6 +23,8 @@ const columns = [
   { key: "minimum", label: "Minimum Sample", unit: "pcs", markdown: true },
   { key: "aboveCap", label: "Extra Sample Above Cap", unit: "pcs", markdown: true },
   { key: "sampleCap", label: "Sample Cap", unit: "pcs" },
+  { key: "producerRisk", label: "Producer Risk At AQL", unit: "fraction" },
+  { key: "consumerRisk", label: "Consumer Risk At LTPD", unit: "fraction" },
 ];
 
 function markdownText(value) {
@@ -41,19 +43,13 @@ function reportConclusion(ready, hold, sample) {
   return `${readyText} ${holdText} Sample ${sample} pcs from ready lots.`;
 }
 
-export function writeAcceptanceHandoff(path, reports, cap) {
-  let ready = 0;
-  let total = 0;
+function inspectionSheet(path, reports, cap, conclusion) {
   const rows = reports.map(({ record, result, expanded }) => {
     const [inspectionInstruction, poNumber, supplierBatch, receivingDock, specRevision, receiptDate] = record.handoff;
     const { aql, ltpd, alpha, beta } = record.settings;
     const { populationSize, plan } = result;
     const held = plan === null;
     const minimum = held ? expanded.plan?.sampleSize : undefined;
-    if (!held) {
-      ++ready;
-      total += plan.sampleSize;
-    }
     return {
       lotId: record.lotId, inspectionInstruction, poNumber, supplierBatch, receivingDock,
       specRevision, part: record.part, receiptDate, populationSize, aql, ltpd, alpha, beta,
@@ -61,10 +57,9 @@ export function writeAcceptanceHandoff(path, reports, cap) {
       sample: plan?.sampleSize, accept: plan?.acceptanceNumber, reject: held ? undefined : plan.acceptanceNumber + 1,
       minimum, aboveCap: minimum === undefined ? undefined : minimum - cap,
       sampleCap: cap,
+      producerRisk: plan?.producerRisk, consumerRisk: plan?.consumerRisk,
     };
   });
-  const hold = reports.length - ready;
-  const conclusion = reportConclusion(ready, hold, total);
   const markdown = path.toLowerCase().endsWith(".md");
   const hasValue = ({ key }) => rows.some((row) => String(row[key] ?? "").trim() !== "");
   const selected = markdown
@@ -82,28 +77,22 @@ export function writeAcceptanceHandoff(path, reports, cap) {
         "", markdownRow(headers), markdownRow(headers.map(() => "---")), ...cells.map(markdownRow), "",
       ].join("\n")
     : reportCsv(headers, cells);
-  writeReport(path, "Inspection sheet", contents, conclusion);
-  return hold === 0 ? 0 : 1;
+  return { path, label: "Inspection sheet", contents };
 }
 
-export function writeDockSummary(path, reports, cap, source) {
+function receivingDockSummary(path, reports, cap, source, conclusion) {
   const docks = new Map();
-  let hold = 0;
-  let sample = 0;
   for (const { record, result } of reports) {
     if (!docks.has(record.dock)) docks.set(record.dock, { sample: 0, seconds: 0, hold: 0 });
     const dock = docks.get(record.dock);
     if (result.plan === null) {
-      ++hold;
       ++dock.hold;
     } else {
       const count = result.plan.sampleSize;
-      sample += count;
       dock.sample += count;
       dock.seconds += count * record.checkSeconds;
     }
   }
-  const conclusion = reportConclusion(reports.length - hold, hold, sample);
   const headers = ["Receiving Dock", "Sample (pcs)", "Direct Check Time (hours)", "Lots on Hold"];
   const cells = Array.from(docks, ([name, totals]) => [name, totals.sample, (totals.seconds / 3600).toFixed(2), totals.hold]);
   const sourceName = source === "-" ? "standard input" : markdownText(JSON.stringify(source));
@@ -114,35 +103,54 @@ export function writeDockSummary(path, reports, cap, source) {
         "", markdownRow(headers), markdownRow(headers.map(() => "---")), ...cells.map(markdownRow), "",
       ].join("\n")
     : reportCsv(headers, cells);
-  writeReport(path, "Dock summary", contents, conclusion);
-  return hold === 0 ? 0 : 1;
+  return { path, label: "Dock summary", contents };
 }
 
 function reportCsv(headers, cells) {
   return "\uFEFF" + [headers, ...cells].map((row) => row.map(escapeCell).join(",")).join("\r\n") + "\r\n";
 }
 
-function writeReport(path, label, contents, conclusion) {
-  let file;
-  try {
-    file = openSync(path, "wx");
+export function writeAcceptanceReports(destinations, reports, cap, source) {
+  let ready = 0;
+  let sample = 0;
+  for (const { result: { plan } } of reports) {
+    if (plan === null) continue;
+    ++ready;
+    sample += plan.sampleSize;
+  }
+  const hold = reports.length - ready;
+  const conclusion = reportConclusion(ready, hold, sample);
+  const files = [];
+  if (destinations.handoff !== undefined) files.push(inspectionSheet(destinations.handoff, reports, cap, conclusion));
+  const dockPath = destinations["dock-summary"];
+  if (dockPath !== undefined) files.push(receivingDockSummary(dockPath, reports, cap, source, conclusion));
+
+  const created = [];
+  for (const { path, label, contents } of files) {
     try {
-      writeFileSync(file, contents, "utf8");
-    } finally {
-      closeSync(file);
-    }
-  } catch (error) {
-    if (file !== undefined) {
+      const file = openSync(path, "wx");
+      created.push(path);
       try {
-        unlinkSync(path);
-      } catch {
-        throw new Error(`Could not finish ${label.toLowerCase()} ${JSON.stringify(path)}. Remove the incomplete file and retry.`);
+        writeFileSync(file, contents, "utf8");
+      } finally {
+        closeSync(file);
       }
+    } catch (error) {
+      const remaining = [];
+      for (const createdPath of created) {
+        try {
+          unlinkSync(createdPath);
+        } catch (cleanupError) {
+          if (cleanupError.code !== "ENOENT") remaining.push(JSON.stringify(createdPath));
+        }
+      }
+      const action = error.code === "EEXIST" ? "Choose a new file name."
+        : "Check that the parent folder exists, is writable, and has enough space.";
+      const cleanup = remaining.length ? ` Remove the files from this run before retrying: ${remaining.join(", ")}.` : "";
+      throw new Error(`Could not write ${label.toLowerCase()} ${JSON.stringify(path)}. ${action}${cleanup}`);
     }
-    const action = error.code === "EEXIST" ? "Choose a new file name."
-      : "Check that the parent folder exists, is writable, and has enough space.";
-    throw new Error(`Could not write ${label.toLowerCase()} ${JSON.stringify(path)}. ${action}`);
   }
   console.log(conclusion);
-  console.log(`${label} written to ${JSON.stringify(path)}.`);
+  for (const { path, label } of files) console.log(`${label} written to ${JSON.stringify(path)}.`);
+  return hold === 0 ? 0 : 1;
 }
