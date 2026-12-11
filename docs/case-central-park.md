@@ -6,10 +6,11 @@ The CSV comes from NOAA's GHCN-Daily version 3, accessed December 11, 2026.
 These station records are in the U.S. public domain.
 [Dataset and citation](https://doi.org/10.7289/V5D21VHZ) and [NOAA copyright notice](https://data.ngdc.noaa.gov/ngdcinfo/privacy.html#copyright).
 
-A parks analyst may have to read paper logs to check how many hot days
-another site had in a completed 365-day year. Suppose the analyst wants
-to flag the archive for full review if it has more than 12 hot days.
-Use 12 as the review threshold and Central Park's 25 as the count to detect.
+Suppose a parks analyst wants to sample a complete 365-day archive of
+paper logs from another station and flag it for full review if the sample
+suggests the archive contains more than 12 hot days. Use Central Park's
+25 hot days as a benchmark. If the paper archive also contains 25 hot
+days, the plan should flag it at least 80% of the time.
 
 ## Build and run the design
 
