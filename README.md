@@ -47,7 +47,7 @@ See the [sampling method](docs/method.md#statistical-method-and-usage) and [test
 
 ## Tests
 
-Run `npm test` for the engine, CLI and CSV exports. See the [browser test setup](docs/method.md#run-browser-tests).
+Run `npm test` to check the calculations.
 
 Released under the [MIT license](LICENSE).
 

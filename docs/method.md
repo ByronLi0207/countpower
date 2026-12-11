@@ -7,8 +7,8 @@ numbers for lot sizes and counts.
 - [Power tests](#plan-a-test-for-a-finite-lot) and [test limits](#set-the-test-limits)
 - [CSV output](#csv-reference) and [saved designs](#replay-a-saved-design)
 - [Acceptance plans](#set-a-rule-for-one-lot) and [plan details](#see-how-a-plan-was-calculated)
-- [Batch plans](#plan-several-lots-at-once), [standard input](#read-lots-from-standard-input) and [risk CSV](#export-acceptance-plans-to-a-receiving-sheet)
-- [Inspection sheets](#write-an-incoming-inspection-sheet) and [dock reports](#plan-work-by-receiving-dock)
+- [Batch plans](#plan-several-lots-at-once), [standard input](#read-lots-from-standard-input) and [Export acceptance plans to a receiving sheet](#export-acceptance-plans-to-a-receiving-sheet)
+- [Inspection sheets](#write-an-incoming-inspection-sheet) and [Plan work by receiving dock](#plan-work-by-receiving-dock)
 - [Local calculator](#run-the-calculator-locally) and [JavaScript](#use-from-javascript)
 - [SECOM case](case-secom.md)
 
@@ -20,28 +20,31 @@ defective item or any other outcome you decide to count before sampling.
 - For a lot of N items with K marked items, use the hypergeometric model.
   Draw a simple random sample without replacement.
 
-For a greater alternative, reject when X >= c at the smallest cutoff c
-whose inclusive upper tail at the null boundary is at most alpha. For a
-less alternative, use the largest c whose inclusive lower tail is at most
-alpha and reject when X <= c. The boundary gives the worst-case false
-rejection probability for the composite null. For example, the boundary
-for p <= p0 is p0.
+Alpha is the limit on the chance of a false alarm. The null boundary is the
+rate or whole-lot count at the edge of the range you treat as no change.
+That's where a false alarm is most likely. For example, to test for a rate
+above `p0`, the tool checks the false-alarm rate at `p0`.
 
-Attained alpha is the chance of rejection at the null boundary. Power is
-the chance of rejection at the planning alternative. An empty rejection
-region gives both probabilities zero. A cutoff outside the null support
-can still have power. A census can distinguish different whole-lot counts
-with attained alpha zero and power one.
+To detect a rise, the tool picks the lowest cutoff `c` that keeps the chance
+of `X >= c` within alpha at the null boundary. Flag a rise if the final count
+is `c` or more. To detect a fall, the tool picks the highest `c` that keeps
+the chance of `X <= c` within alpha at that boundary. Flag a fall if the final
+count is `c` or fewer.
+
+Attained alpha is the false-alarm rate at the null boundary. Power is the
+chance of detecting a change at the rate or count you plan for. If no sample
+count can flag a change, both are zero. A full inspection can tell the two
+whole-lot counts apart with a false-alarm rate of zero and power of one.
 
 Choose n before seeing outcomes and apply the cutoff once. With p = 0.50
 and alpha = 0.05, the cutoffs are 5 at n = 5 and 7 at n = 8. Checking both
 and rejecting on either gives 13 of the 256 equally likely eight-trial
 sequences, a false rejection rate of about 5.08%.
 
-The engine checks every size from 1 through the search limit. It chooses
-the first size that reaches the target. If none does, it reports the
-highest exact power and takes the smaller size on a tie. The integer cutoff
-can change as n increases, so power can fall as the sample grows.
+The tool checks every sample size from 1 up to the search limit. It reports
+the smallest size that reaches the power target. If none does, it reports
+the size with the highest power and picks the smaller size on an exact tie.
+The cutoff can change as the sample grows, so power can drop.
 
 ## Worked designs in base R
 
@@ -57,9 +60,9 @@ an independent trial. To test whether the response rate exceeds 0.20,
 plan for a rate of 0.40. Sample 35 invitees and reject if 12 or more
 respond. Attained alpha is about 0.034357 and power is about 0.804825.
 
-This base R code checks both searches. Subtracting one from the cutoff in
-[pbinom][binomial] or [phyper][hypergeometric] includes the cutoff in the
-upper tail. A cutoff of n + 1 gives an empty rejection region.
+Use the R code below to check both examples. It passes `c - 1` to
+[pbinom][binomial] or [phyper][hypergeometric] to get the chance of `c` or
+more. A cutoff of `n + 1` means no sample count can trigger a rejection.
 
 ```r
 first_design <- function(null_tail, alternative_tail, max_n = 120L) {
@@ -92,10 +95,11 @@ items. The producer's risk is the chance of rejecting at the acceptable
 quality level (AQL). The consumer's risk is the chance of accepting at
 the lot tolerance percent defective (LTPD). See the [NIST handbook][nist].
 
-For a finite lot, the two risk points are the greatest whole-lot defective
-count at or below AQL and the smallest count at or above LTPD. For a lot of
-31, AQL 0.01 and LTPD 0.05 therefore use 0 and 2 defective items. The search
-chooses the smallest n for which an acceptance cutoff satisfies both limits.
+For a finite lot, multiply AQL and LTPD by the lot size. Round the AQL count
+down and the LTPD count up to whole items. For a lot of 31, AQL 0.01 gives
+0 defective items and LTPD 0.05 gives 2. The tool picks the smallest sample
+with an acceptance number that meets both risk limits. The acceptance number
+is the most defective items you can find in the sample and still accept the lot.
 
 ## CSV reference
 
@@ -128,24 +132,19 @@ hypergeometric,greater,120,12,24,0.05,0.80,120,47,8,>=,0.041919173501238825,0.81
 | `attained_alpha`, `power` | Modeled probabilities from 0 to 1. |
 | `meets_target`, `attained_alpha_comparison` | Exact verdict and exact comparison with nominal alpha (`below` or `equal`). |
 | `first_meeting`, `selected_design` | In the full table, mark the first qualifying row and the result shown to the user. If the search falls short, the highest-power row has `selected_design=true` and `meets_target=false`. |
-| `attained_alpha_rounded_endpoint`, `power_rounded_endpoint` | In the full table, flag a probability strictly between 0 and 1 that displays as zero or one after conversion. |
+| `attained_alpha_rounded_endpoint`, `power_rounded_endpoint` | In the full table, `true` means the exact probability is greater than 0 and less than 1, and rounds to 0 or 1 in the CSV. |
 | `engine_version`, `csv_schema_version` | In the full table, report the declared engine and column-layout versions. See [Run a fixed source revision](#run-a-fixed-source-revision) to reproduce an export. |
 
-The engine sums exact integer weights on a common denominator. For a
-binomial p = a/b, the denominator is b^n and the weight at k is
-choose(n, k) a^k (b-a)^(n-k). For a finite lot, the denominator is
-choose(N, n) and the weight is choose(K, k) choose(N-K, n-k).
-Threshold and ranking decisions compare exact fractions. The displayed
-probabilities and CSV numbers are rounded to IEEE 754 binary64, so use
-`meets_target` to decide whether power reaches the target. The browser
-also shows the decision in the result and by sample size. The included
-tests compare both tails against base R and check exact boundary cases.
+Use `meets_target` to see whether power reaches the target. The tool uses
+exact fractions for that decision and rounds the probabilities shown on
+screen and in the CSV. The browser shows the decision in the result summary
+and for each sample size.
 
 ## Replay a saved design
 
 Use **Save design JSON** after calculating. Open that file with **Open
-design JSON** or pass it to the CLI. Both use the same validator and engine.
-The browser accepts files up to 16 KiB.
+design JSON** or pass it to the CLI. Both calculate the same design from
+the same file. The browser accepts files up to 16 KiB.
 
 ```sh
 node bin/countpower.js --input examples/custom-design.json
@@ -178,12 +177,10 @@ be checked with `phyper(4, 18, 42, 25)` and `phyper(4, 8, 52, 25)`.
 The [binomial example](../examples/custom-binomial.json) reproduces the
 survey result above.
 
-Use a UTF-8 JSON object with an optional leading byte-order mark. Unknown
-and duplicate keys are rejected. Integer fields also accept strings of
-digits, and the CSV writes them without leading zeros. Use decimal strings
-such as `"0.050"` to preserve spelling. Probabilities allow up to 12 decimal
-places. Numeric tokens such as `5e-2` must have an exact representation
-within that limit.
+Save the design as a UTF-8 JSON file with the keys below. The tool rejects
+unknown or repeated keys. Use up to 12 decimal places for probabilities.
+To keep trailing zeros in the CSV, write the probability in quotes, such as
+`"0.050"`.
 
 | JSON key | Type and allowed values |
 | --- | --- |
@@ -313,20 +310,29 @@ LTPD,0.064516129,2,0.096774194
 
 ## Plan several lots at once
 
-A UTF-8 CSV has one plan specification per row. Use `aql` and `ltpd` headers.
-Optional headers are `lot_size`, `alpha`, `beta`, `part` and `lot_id`.
-Headers ignore case and surrounding spaces. Use `Lot Size` for `lot_size`
-and `Lot ID` or `Lot Number` for `lot_id`.
-Use `Producer Risk` or `producer_risk` for `alpha` and `Consumer Risk` or
-`consumer_risk` for `beta`. Use one header for each field.
-In quoted numbers such as `"1,200"`, commas separate thousands and a period marks decimals.
-For sampling from a shipment, enter its total number of pieces in `Lot Size`.
-If `Quantity` gives that total, rename it to `Lot Size`. A populated `Quantity`,
-`Qty`, `Received Quantity`, `Received Qty`, `Received Qty (pcs)` or `Lot Size (pcs)`
-cell requires a lot size in the same row. Other extra columns are ignored.
-For independent trials, omit the lot size or leave it and any of those quantity
-cells blank. Enter quality levels and risks as decimal fractions, such as `0.01`
-for 1%. A blank risk uses its default.
+Save a UTF-8 CSV with one plan per row. Use one header per field. Header case
+and surrounding spaces do not matter.
+
+| Field | Accepted headers | Required? | Example |
+| --- | --- | --- | --- |
+| AQL | `aql` | Yes | `0.01` |
+| LTPD | `ltpd` | Yes | `0.05` |
+| Total pieces in the lot | `Lot Size`, `lot_size` | For a shipment | `"1,200"` |
+| Producer risk limit | `Producer Risk`, `producer_risk`, `alpha` | Optional | `0.05` |
+| Consumer risk limit | `Consumer Risk`, `consumer_risk`, `beta` | Optional | `0.10` |
+| Part | `part` | Optional | `M8 flange bolt` |
+| Lot ID | `Lot ID`, `lot_id`, `Lot Number` | Optional | `FB-261210-07` |
+
+Enter AQL, LTPD and risks as decimal fractions, such as `0.01` for 1%.
+A blank risk uses its default. Use a decimal point and quote any number
+with thousands separators, such as `"1,200"`.
+
+Enter the shipment's total pieces in `Lot Size`. If `Quantity` gives that
+total, rename it to `Lot Size`. The tool asks for a lot size if a row has a
+value in `Quantity`, `Qty`, `Received Quantity`, `Received Qty`,
+`Received Qty (pcs)` or `Lot Size (pcs)` and no lot size. Leave the lot size
+and these quantity cells blank or omit them for independent trials. The tool
+ignores other extra columns.
 
 Run from the cloned repository root. [The example](../examples/receiving-lots.csv) uses two synthetic shipments.
 
@@ -375,15 +381,13 @@ infeasible,EPDM seal,ES-261210-14,3,800,,,4,,16,
 
 The export keeps optional `part` and `lot_id` values. Match by a unique
 `lot_id`, such as `FB-261210-07`, when copying a plan back to the receiving sheet.
-Without an ID, use `input_line` to find the start of the record in the original
-CSV text. It counts physical lines from 1, including blank lines and line breaks
-inside quoted cells. A plan entered with flags uses line 1.
+Without an ID, `input_line` tells you where the lot starts in the original CSV.
+It counts from the first line of the file, including blank lines and line breaks
+inside cells.
 Risks are decimal fractions. The lot size and defect counts are blank for the binomial model.
 The sample size, acceptance number and risks are blank when no plan meets both limits within the search.
 Exit status 1 means at least one plan fell short, as in this export. Exit status 2 means an input error.
 Add `--details` to print the inputs and acceptance probabilities to standard error while keeping standard output as CSV.
-
-The CSV uses CRLF line endings.
 
 ## Write an incoming inspection sheet
 
@@ -429,11 +433,9 @@ also carries `PO Number`, `Supplier Batch`, `Receiving Dock`, `Spec Revision`,
 and `Spec Version` for `Spec Revision`. Dates pass through as written, such as
 `2026-11-01` and `11/01/2026`. Header case and extra spaces are ignored.
 
-`--max` is the piece cap for each lot. Only ready lots show a sample size and
-decision rule. Only held lots show a minimum sample and the number of pieces
-above the cap. If a held lot has no minimum, no plan met both risk limits
-through 5,000 pieces or the lot size, whichever is smaller. The command writes
-the sheet and exits with status 1 if any lot is on hold.
+`--max` is the largest sample you allow per lot. A lot is ready if a plan fits
+within that cap and meets both risk limits. Otherwise, the lot is on hold. The
+command writes the sheet and exits with status 1 if any lot is on hold.
 
 The Markdown sheet lists the sample cap, units and tool version above the table.
 In the CSV example, `Sample Cap (pcs)` is `180` for both lots. The cap defaults
@@ -467,9 +469,10 @@ The table starts with these rows.
 ### Plan work by receiving dock
 
 Add `Receiving Dock` and `Check (s/pc)` to each lot. Check time is the number
-of seconds to inspect one piece. Use a decimal point for fractions. The report
-adds up the sample pieces and check time for ready lots. It counts held lots
-separately and rounds the total time to two decimal places in hours.
+of seconds to inspect one piece. Use a decimal point for fractions. For each
+dock, **Direct Check Time** adds up the sample size times the seconds per
+piece for each ready lot. The report shows the total sample pieces and rounds
+the time to two decimal places in hours. It counts held lots separately.
 
 ```sh
 node bin/countpower.js acceptance --input examples/receiving-instructions.csv --max 180 --dock-summary dock-summary.md
@@ -552,10 +555,10 @@ Any web server can serve the `site/` folder.
 
 ## Run a fixed source revision
 
-Record the source commit alongside an export. Engine version `0.2.2` is shared by
-multiple revisions, and tag `v0.2.2` predates the CLI. Use
-`npx github:ByronLi0207/countpower#<commit>` with the recorded commit in place of
-`<commit>`. To find the commit of a clone, run this in its root.
+To reproduce an export, save the commit ID with it. The same version number
+can appear on several commits. In `npx github:ByronLi0207/countpower#<commit>`,
+replace `<commit>` with that ID. To find the commit of a clone, run this in
+its root.
 
 ```sh
 git rev-parse HEAD
@@ -590,7 +593,23 @@ node design.mjs
 }
 ```
 
-## Run browser tests
+## For maintainers
+
+### Probability calculations
+
+The engine sums exact integer weights with a common denominator. For a
+binomial `p = a/b`, the denominator is `b^n` and the weight at `k` is
+`choose(n, k) a^k (b-a)^(n-k)`. For a finite lot, the denominator is
+`choose(N, n)` and the weight is `choose(K, k) choose(N-K, n-k)`.
+Threshold and ranking decisions compare exact fractions. The engine rounds
+probability results to IEEE 754 binary64 for display and CSV export. The
+tests compare both tails against base R and check exact boundary cases.
+
+### Release history
+
+Engine version `0.2.2` spans multiple commits. The `v0.2.2` tag predates the CLI.
+
+### Run browser tests
 
 For browser tests, run `npm ci`, install the [Playwright browsers](https://playwright.dev/docs/browsers), then run `npm run test:browser`.
 
