@@ -595,9 +595,10 @@ Use a `.csv` path to load the summary in a spreadsheet.
 ### Send work orders by dock
 
 Give each lot a `Receipt Date`, `Receiving Dock`, `Part` (or `Part Number`
-or `SKU`), `Spec Revision` and `Inspection Instruction`. Work orders use the
-same date formats as the staffing report. If you include the date column,
-give every lot a valid date. Omit the column for work orders grouped by dock.
+or `SKU`), `Spec Revision` and `Inspection Instruction`. Work orders also
+accept `Receiving Date`, or `Date` if neither receipt date header is present.
+If you include a date column, use the staffing report's date formats for
+every lot. Omit the date column for work orders grouped by dock.
 
 ```sh
 node bin/countpower.js acceptance --input examples/receiving-schedule.csv --max 150 --dock-work-orders dock-work-orders.md
@@ -608,8 +609,9 @@ node bin/countpower.js acceptance --input examples/receiving-schedule.csv --max 
 Dock work orders written to "dock-work-orders.md".
 ```
 
-The Markdown file sorts sections by date and dock. Send the section for
-each shift to the receiving team. It keeps the inspection lot, part and
+The Markdown file sorts dated sections by date, then by dock, so `Dock 9`
+comes before `Dock 10` on the same day. Send the section for each shift to
+the receiving team. The file keeps the inspection lot, part and
 spec revision as entered. The file lists the input name, tool version,
 sample cap and units once at the top. In the example, sample and defect
 counts are in pieces and the cap is 150 pieces per lot.

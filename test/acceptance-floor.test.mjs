@@ -124,6 +124,55 @@ test("dated work orders identify a missing or invalid date before writing", (t) 
   }
 });
 
+test("dated work orders sort numbered docks naturally within each date", (t) => {
+  const input = [
+    `${headers.join(",")},Receipt Date`,
+    "L-001,40,0,.95,,,Dock 2,PL-4,Rev C,WI-70,2026-12-08",
+    "L-002,40,0,.95,,,Dock 10,PL-4,Rev C,WI-70,2026-12-07",
+    "L-003,40,0,.95,,,Dock 9,PL-4,Rev C,WI-70,2026-12-07",
+  ].join("\n");
+  const { status, stderr, path } = workOrders(t, input);
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(readFileSync(path, "utf8").match(/^## .+$/gm), [
+    "## 2026-12-07 - Dock 9", "## 2026-12-07 - Dock 10", "## 2026-12-08 - Dock 2",
+  ]);
+});
+
+test("work orders use Date to group receipts when Receipt Date is absent", (t) => {
+  const input = [
+    `\uFEFF${headers.join(",")}, DATE `,
+    "L-001,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,12/8/2026",
+    "L-002,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,2026-12-07",
+  ].join("\r\n");
+  const { status, stderr, path } = workOrders(t, input);
+  assert.equal(status, 0, stderr);
+  const [, firstDay, secondDay] = readFileSync(path, "utf8").split(/^## /m);
+  assert.match(firstDay, /^2026-12-07 - Dock A\n/);
+  assert.match(firstDay, /^\| L-002 \|/m);
+  assert.match(secondDay, /^2026-12-08 - Dock A\n/);
+  assert.match(secondDay, /^\| L-001 \|/m);
+});
+
+test("work orders identify an invalid Date cell before writing", (t) => {
+  const input = `${headers.join(",")},Date\n\nL-040,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,2026-02-29\n`;
+  const { status, stdout, stderr, path } = workOrders(t, input);
+  assert.equal(status, 2, stderr);
+  assert.equal(stdout, "");
+  assert.ok(stderr.includes(JSON.stringify(source)));
+  assert.match(stderr, /line 3, column 11 \(Date\).*Enter a valid date as YYYY-MM-DD/);
+  assert.equal(existsSync(path), false);
+});
+
+test("work orders prefer Receiving Date over a generic Date column", (t) => {
+  const input = [
+    `${headers.join(",")},Date,Receiving Date`,
+    "L-001,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,2026-12-08,2026-12-07",
+  ].join("\n");
+  const { status, stderr, path } = workOrders(t, input);
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(readFileSync(path, "utf8").match(/^## .+$/gm), ["## 2026-12-07 - Dock A"]);
+});
+
 test("dock work orders reject incomplete floor information before writing", (t) => {
   const columns = ["L-008", "8", ".3", ".6", ".15", ".30", "Dock A", "BR-08", "Rev A", "WI-104"];
   for (const [index, message] of [

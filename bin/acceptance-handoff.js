@@ -172,7 +172,7 @@ function dockWorkOrders(path, reports, cap, source, conclusion) {
     "Send held lots to a quality supervisor.", "",
   ];
   const headings = [...groups.keys()];
-  if (dated) headings.sort();
+  if (dated) headings.sort(new Intl.Collator("en", { numeric: true }).compare);
   for (const heading of headings) {
     const { ready, held } = groups.get(heading);
     const title = heading.split("#").map(markdownText).join("&#35;");

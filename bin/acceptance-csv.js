@@ -168,7 +168,8 @@ export function parseAcceptanceCsv(text, source = "CSV", {
   const handoffColumns = handoffFields.map((field) => headerColumns.get(field));
   const dockColumn = headerColumns.get("receiving_dock");
   const checkColumn = headerColumns.get("check_seconds");
-  const dateColumn = headerColumns.get("receipt_date");
+  const receiptDateColumn = headerColumns.get("receipt_date");
+  const dateColumn = receiptDateColumn ?? (dockWorkOrders ? headerColumns.get("date") : undefined);
   const setupColumn = headerColumns.get("setup_minutes");
   const records = [];
   const lotIdLines = new Map();
@@ -250,8 +251,9 @@ export function parseAcceptanceCsv(text, source = "CSV", {
       const date = fields[dateColumn - 1];
       record.receiptDay = receiptDay(date.value.trim());
       if (record.receiptDay === undefined) {
+        const label = receiptDateColumn === undefined ? "Date" : "Receipt Date";
         throw csvError(date.line, dateColumn, "Enter a valid date as YYYY-MM-DD, YYYY/M/D, or M/D/YYYY. "
-          + "Convert day-first exports to YYYY-MM-DD.", "Receipt Date");
+          + "Convert day-first exports to YYYY-MM-DD.", label);
       }
     }
     if (dailyDockSummary) {
