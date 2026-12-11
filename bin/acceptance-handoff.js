@@ -22,7 +22,7 @@ const columns = [
   { key: "reject", label: "Reject At Least", unit: "defective pcs", markdown: true },
   { key: "minimum", label: "Minimum Sample", unit: "pcs", markdown: true },
   { key: "aboveCap", label: "Extra Sample Above Cap", unit: "pcs", markdown: true },
-  { key: "searchLimit", label: "Search Limit", unit: "pcs" },
+  { key: "sampleCap", label: "Sample Cap", unit: "pcs" },
 ];
 
 function markdownText(value) {
@@ -60,7 +60,7 @@ export function writeAcceptanceHandoff(path, reports, cap) {
       status: held ? "Hold" : "Ready",
       sample: plan?.sampleSize, accept: plan?.acceptanceNumber, reject: held ? undefined : plan.acceptanceNumber + 1,
       minimum, aboveCap: minimum === undefined ? undefined : minimum - cap,
-      searchLimit: expanded.maxSampleSize,
+      sampleCap: cap,
     };
   });
   const hold = reports.length - ready;

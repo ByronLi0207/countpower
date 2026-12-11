@@ -424,14 +424,16 @@ and `Spec Version` for `Spec Revision`. Dates pass through as written, such as
 
 `--max` is the piece cap for each lot. Only ready lots show a sample size and
 decision rule. Only held lots show a minimum sample and the number of pieces
-above the cap. The command writes the sheet and exits with status 1 if any lot
-is on hold.
+above the cap. If a held lot has no minimum, no plan met both risk limits
+through 5,000 pieces or the lot size, whichever is smaller. The command writes
+the sheet and exits with status 1 if any lot is on hold.
 
 The Markdown sheet lists the sample cap, units and tool version above the table.
-The CSV keeps the search limit and omits columns that are blank across all rows.
-It uses UTF-8 with a byte-order mark for Excel. To keep leading zeros and date
-spelling in Excel, import the CSV with
-**From Text/CSV** and set those columns to **Text**. [Excel CSV import guide](https://support.microsoft.com/en-us/excel/import-or-export-text-txt-or-csv-files)
+In the CSV example, `Sample Cap (pcs)` is `180` for both lots. The cap defaults
+to `5000` when `--max` is omitted. The CSV omits columns that are blank across
+all rows and uses UTF-8 with a byte-order mark for Excel. To keep leading zeros
+and date spelling in Excel, import the CSV with
+**From Text/CSV** and set those columns to **Text**. [Excel CSV import guide](https://support.microsoft.com/en-us/excel/get-started/import-or-export-text-txt-or-csv-files)
 
 ### Include work instructions
 

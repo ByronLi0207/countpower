@@ -39,6 +39,7 @@ Run the `npx` example above in an empty directory. Clone this repository and run
 | [Plan with real line-test data](docs/case-secom.md#run-the-prepared-design) | `node bin/countpower.js --input examples/secom-design.json` |
 
 The [usage guide](docs/method.md) has the full examples and their output.
+For receiving handoff, [write an incoming inspection sheet](docs/method.md#write-an-incoming-inspection-sheet) or [plan work by receiving dock](docs/method.md#plan-work-by-receiving-dock).
 
 ## Limits and assumptions
 

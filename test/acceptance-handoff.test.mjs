@@ -35,7 +35,7 @@ function dockSummary({ source, sheet }, ...options) {
   return result;
 }
 
-test("the CSV sheet preserves lot metadata and omits repeated run settings", (t) => {
+test("the CSV sheet preserves lot metadata and reports the run's sample cap", (t) => {
   const input = [
     "\uFEFF  INSPECTION lot , PO  Number , Supplier Batch ,Receiving Dock,Spec Version,SKU,Receipt Date, received qty (pcs) ,AQL,LTPD,Producer Risk Limit,Consumer Risk Limit, Inspection Instruction ",
     '000001,000102,"SUP, ""A""",Dock 1,Rév C,BR-01,2026-11-03,"1,250",0,.95,,," WI-318 §2, Shore A 65–75 "',
@@ -65,17 +65,17 @@ test("the CSV sheet preserves lot metadata and omits repeated run settings", (t)
     "Received Qty (pcs)", "AQL (fraction)", "LTPD (fraction)", "Producer Risk Limit (fraction)",
     "Consumer Risk Limit (fraction)", "Status", "Random Sample (pcs)",
     "Accept At Most (defective pcs)", "Reject At Least (defective pcs)", "Minimum Sample (pcs)",
-    "Extra Sample Above Cap (pcs)", "Search Limit (pcs)",
+    "Extra Sample Above Cap (pcs)", "Sample Cap (pcs)",
   ].join(","));
   assert.equal(ready, '000001," WI-318 §2, Shore A 65–75 ",000102,"SUP, ""A""",Dock 1,Rév C,BR-01,2026-11-03,1250,0,.95,0.05,0.10,Ready,1,0,1,,,2');
-  assert.equal(overCap, "L-008,,PO-0103,SUP-9,Dock 2,Rev D,BR-03,11/4/2026,8,.3,.6,.15,.30,Hold,,,,3,1,8");
+  assert.equal(overCap, "L-008,,PO-0103,SUP-9,Dock 2,Rev D,BR-03,11/4/2026,8,.3,.6,.15,.30,Hold,,,,3,1,2");
   // With one defective piece at LTPD, even sampling 5,000 leaves a 1,000/6,000 chance of accepting.
-  assert.equal(exhausted, "L-016,,PO-0104,SUP-10,Dock 3,Rev E,BR-04,11/5/2026,6000,0,.0001,0.05,0.10,Hold,,,,,,5000");
+  assert.equal(exhausted, "L-016,,PO-0104,SUP-10,Dock 3,Rev E,BR-04,11/5/2026,6000,0,.0001,0.05,0.10,Hold,,,,,,2");
 });
 
 test("the finite-lot cutoff agrees with hand counts of equally likely samples", (t) => {
   const paths = files(t, `${header},Inspection Instruction\n${smallLot},\n`);
-  const { status, stderr } = handoff(paths, "--max", "3");
+  const { status, stderr } = handoff(paths);
   assert.equal(status, 0, stderr);
 
   // At n=1, accepting only zero defects rejects 2/8 draws at AQL. At n=2, that rule rejects 13/28.
@@ -85,6 +85,7 @@ test("the finite-lot cutoff agrees with hand counts of equally likely samples", 
   const [columns, cells] = readFileSync(paths.sheet, "utf8").slice(1).split("\r\n").map((line) => line.split(","));
   const report = Object.fromEntries(columns.map((name, index) => [name, cells[index]]));
   assert.equal(report.Status, "Ready");
+  assert.equal(report["Sample Cap (pcs)"], "5000");
   assert.equal(report["Random Sample (pcs)"], "3");
   assert.equal(report["Accept At Most (defective pcs)"], "1");
   assert.equal(report["Reject At Least (defective pcs)"], "2");
