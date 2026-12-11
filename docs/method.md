@@ -11,7 +11,7 @@ numbers for lot sizes and counts.
 - [Inspection sheets](#write-an-incoming-inspection-sheet) and [Plan work by receiving dock](#plan-work-by-receiving-dock)
 - [Weekly sign-off, daily staffing and dock work orders](#refresh-sign-off-and-plan-dock-work)
 - [Local calculator](#run-the-calculator-locally) and [JavaScript](#use-from-javascript)
-- [SECOM case](case-secom.md)
+- [SECOM case](case-secom.md) and [birth weight case](case-birthwt.md)
 
 Let X be the count of successes in a fixed sample of n. A success can be a
 defective item or any other outcome you decide to count before sampling.
