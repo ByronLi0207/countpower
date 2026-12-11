@@ -36,6 +36,59 @@ test("binomial input errors give a rounding step for computed rates", () => {
   assert.match(stderr, /round calculated rates to at most 12 decimal places/);
 });
 
+test("binomial accepts spreadsheet percentages without rounding the design inputs", () => {
+  const percentages = run("binomial", "--p0", "24.5%", "--p1", "14.5%", "--alpha", "5%", "--power", "80%");
+  const decimals = run("binomial", "--p0", "0.245", "--p1", "0.145", "--alpha", "0.05", "--power", "0.8");
+  assert.equal(percentages.status, 0, percentages.stderr);
+  assert.equal(percentages.stdout, decimals.stdout);
+
+  const tiny = run("binomial", "--p0", "0.0000000001%", "--p1", "0.000000000002", "--max", "1");
+  assert.equal(tiny.status, 1, tiny.stderr);
+  assert.match(tiny.stdout, /Attained significance level: 1e-12/);
+
+  for (const [value, message] of [["24,5%", /decimal point/], ["100.01%", /0 to 100/], ["0.00000000001%", /at most 10 decimal places/]]) {
+    const invalid = run("binomial", "--p0", value, "--p1", "14.5%");
+    assert.equal(invalid.status, 2);
+    assert.equal(invalid.stdout, "");
+    assert.match(invalid.stderr, /--p0:/);
+    assert.match(invalid.stderr, message);
+  }
+});
+
+test("binomial summaries estimate whole enrollment weeks only for a qualifying design", () => {
+  const pilot = ["binomial", "--p0", "0.245", "--p1", "0.145"];
+  const qualifying = run(...pilot, "--per-week", "45");
+  assert.equal(qualifying.status, 0, qualifying.stderr);
+  assert.match(qualifying.stdout, /Target power met\. Sample size: 100\./);
+  assert.match(qualifying.stdout, /^Estimated enrollment: 3 weeks at 45 trials per week\.$/m);
+
+  const tooSmall = run(...pilot, "--per-week", "45", "--max", "99");
+  assert.equal(tooSmall.status, 1, tooSmall.stderr);
+  assert.doesNotMatch(tooSmall.stdout, /Estimated enrollment/);
+
+  const saved = fileURLToPath(new URL("../examples/custom-binomial.json", import.meta.url));
+  const exactWeek = run("--input", saved, "--per-week", "35");
+  assert.equal(exactWeek.status, 0, exactWeek.stderr);
+  assert.match(exactWeek.stdout, /^Estimated enrollment: 1 week at 35 trials per week\.$/m);
+
+  for (const volume of ["0", "3.5", "9007199254740993"]) {
+    const invalid = run(...pilot, "--per-week", volume);
+    assert.equal(invalid.status, 2);
+    assert.equal(invalid.stdout, "");
+    assert.match(invalid.stderr, /--per-week: Enter a positive whole number/);
+  }
+
+  const csv = run(...pilot, "--per-week", "45", "--csv");
+  assert.equal(csv.status, 2);
+  assert.equal(csv.stdout, "");
+  assert.match(csv.stderr, /--per-week.*text summary/);
+
+  const finite = run("lot", "--size", "120", "--k0", "12", "--k1", "24", "--per-week", "45");
+  assert.equal(finite.status, 2);
+  assert.equal(finite.stdout, "");
+  assert.match(finite.stderr, /--per-week.*binomial/);
+});
+
 test("lot design prints the lower-tail rule and model inputs", () => {
   const { status, stdout } = run("lot", "--size", "60", "--k0", "18", "--k1", "8", "--max", "45");
   assert.equal(status, 0);

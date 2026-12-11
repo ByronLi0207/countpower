@@ -5,6 +5,7 @@ import { serializeDesignCsv } from "../site/design-csv.js";
 import { parseDesignSettings, parseWholeCount } from "../site/design-settings.js";
 import { analyzeDesign, MAX_SAMPLE_SIZE } from "../site/power.js";
 import { runAcceptance } from "./acceptance.js";
+import { percentToFraction } from "./percent.js";
 
 const usage = `Usage:
   countpower binomial --p0 0.20 --p1 0.40 [options]
@@ -19,6 +20,7 @@ lot        sampling without replacement from a lot of --size items;
 
 The test is one-sided. Its direction follows from whether the value to
 detect is above or below the null value.
+Use a decimal fraction or a percent suffix for probability flags.
 
 Options:
   --alpha <a>   significance level (default 0.05)
@@ -26,6 +28,7 @@ Options:
   --max <n>     largest sample size to check (up to ${MAX_SAMPLE_SIZE}, or the lot size if smaller)
   --input       read design JSON from a file or use - for standard input
   --csv         print one row per sample size as CSV
+  --per-week <n>  estimate enrollment weeks in the binomial text summary
   --help        show this message
 
 Exit status 1 means the target power was not reached. Exit status 2 means an input error.
@@ -39,6 +42,13 @@ function fail(message) {
 function required(values, name) {
   if (values[name] === undefined) fail(`--${name} is required`);
   return values[name];
+}
+
+function probabilityArgument(value, name) {
+  const text = value.trim();
+  return text.endsWith("%")
+    ? percentToFraction(text, (message) => new TypeError(`--${name}: ${message}`))
+    : value;
 }
 
 function readSavedSettings(path) {
@@ -79,6 +89,7 @@ function readSettings(argv) {
       alpha: { type: "string" },
       power: { type: "string" },
       max: { type: "string" },
+      "per-week": { type: "string" },
       input: { type: "string", multiple: true },
       csv: { type: "boolean", default: false },
       help: { type: "boolean", default: false },
@@ -94,13 +105,22 @@ function readSettings(argv) {
     if (seen.has(token.name)) fail(`Pass --${token.name} only once.`);
     seen.add(token.name);
   }
+  const weeklyVolume = values["per-week"]?.trim();
+  const perWeek = weeklyVolume === undefined ? undefined : Number(weeklyVolume);
+  if (perWeek !== undefined) {
+    if (!/^\d+$/.test(weeklyVolume) || !Number.isSafeInteger(perWeek) || perWeek < 1) {
+      fail("--per-week: Enter a positive whole number of trials per week.");
+    }
+    if (values.csv) fail("--per-week is available in the binomial text summary. Remove --csv to see the estimate.");
+  }
+  const output = { csv: values.csv, perWeek };
   if (values.input !== undefined) {
     if (values.input.length !== 1) fail("Pass exactly one settings file to --input.");
     const testOptions = ["p0", "p1", "size", "k0", "k1", "alpha", "power", "max"];
     if (positionals.length || testOptions.some((option) => values[option] !== undefined)) {
       fail("Use --input with a saved design JSON or enter a model and test parameters.");
     }
-    return { csv: values.csv, settings: readSavedSettings(values.input[0]) };
+    return { ...output, settings: readSavedSettings(values.input[0]) };
   }
   if (positionals.length === 0) fail("Choose binomial or lot, or pass a saved JSON file to --input.");
   const [model] = positionals;
@@ -110,12 +130,15 @@ function readSettings(argv) {
   for (const name of otherModelOptions) {
     if (values[name] !== undefined) fail(`--${name} is not an option for ${model}.`);
   }
-  const common = { alpha: values.alpha ?? "0.05", targetPower: values.power ?? "0.80" };
+  const common = {
+    alpha: probabilityArgument(values.alpha ?? "0.05", "alpha"),
+    targetPower: probabilityArgument(values.power ?? "0.80", "power"),
+  };
   if (model === "binomial") {
-    const nullValue = required(values, "p0");
-    const alternativeValue = required(values, "p1");
+    const nullValue = probabilityArgument(required(values, "p0"), "p0");
+    const alternativeValue = probabilityArgument(required(values, "p1"), "p1");
     return {
-      csv: values.csv,
+      ...output,
       settings: {
         model: "binomial",
         direction: Number(alternativeValue) > Number(nullValue) ? "greater" : "less",
@@ -129,7 +152,7 @@ function readSettings(argv) {
     const nullValue = parseWholeCount(required(values, "k0"));
     const alternativeValue = parseWholeCount(required(values, "k1"));
     return {
-      csv: values.csv,
+      ...output,
       settings: {
         model: "hypergeometric",
         direction: alternativeValue > nullValue ? "greater" : "less",
@@ -151,7 +174,7 @@ function formatProbability(value, roundedToEndpoint, threshold, belowThreshold) 
   return String((rounded < limit) === belowThreshold ? rounded : value);
 }
 
-function summary(settings, design) {
+function summary(settings, design, perWeek) {
   const lot = settings.model === "hypergeometric";
   const greater = settings.direction === "greater";
   const unit = lot ? "marked items" : "occurrences of the counted event";
@@ -177,7 +200,13 @@ function summary(settings, design) {
     : alphaLimit;
   const power = formatProbability(row.power, row.powerRoundedToEndpoint, settings.targetPower, !row.meetsTarget);
   lines.push(`Power: ${power} (target ${settings.targetPower}). Attained significance level: ${alpha} (limit ${alphaLimit}).`);
-  lines.push("Use --csv for results by sample size.");
+  if (design.firstMeeting && perWeek !== undefined) {
+    const weeks = Math.ceil(row.sampleSize / perWeek);
+    lines.push(`Estimated enrollment: ${weeks} ${weeks === 1 ? "week" : "weeks"} at ${perWeek} ${perWeek === 1 ? "trial" : "trials"} per week.`);
+  }
+  lines.push(perWeek === undefined
+    ? "Use --csv for results by sample size."
+    : "Use --csv without --per-week for results by sample size.");
   return lines.join("\n");
 }
 
@@ -189,9 +218,12 @@ if (command === "acceptance") {
   try {
     const input = readSettings(process.argv.slice(2));
     settings = input.settings;
+    if (input.perWeek !== undefined && settings.model !== "binomial") {
+      fail("--per-week is available for binomial designs.");
+    }
     const design = analyzeDesign(settings, { includeAlphaComparison: true });
     if (input.csv) process.stdout.write(serializeDesignCsv(settings, design));
-    else console.log(summary(settings, design));
+    else console.log(summary(settings, design, input.perWeek));
     process.exitCode = design.firstMeeting ? 0 : 1;
   } catch (error) {
     const lot = settings?.model === "hypergeometric";

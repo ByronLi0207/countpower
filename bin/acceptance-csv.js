@@ -1,3 +1,5 @@
+import { percentToFraction } from "./percent.js";
+
 const requiredHeaders = ["aql", "ltpd"];
 const planFields = { aql: "aql", ltpd: "ltpd", alpha: "alpha", beta: "beta", lot_size: "populationSize" };
 const headerAliases = new Map([
@@ -30,25 +32,11 @@ export function qualityFraction(value, name, percent, error) {
   const text = value.trim();
   if (!percent && !text.endsWith("%")) return value;
 
-  const match = /^(?:(\d+)(?:\.(\d*))?|\.(\d+))\s*%?$/.exec(text);
-  if (!match) {
-    throw error("Enter a decimal percentage from 0 to 100. Use a decimal point, for example 0.65 or 6.5%.");
-  }
-
-  // Shift the decimal point as text to preserve exact finite-lot rounding.
-  const whole = (match[1] ?? "").replace(/^0+/, "").padStart(2, "0");
-  const integer = whole.slice(0, -2) || "0";
-  const fraction = (whole.slice(-2) + (match[2] ?? match[3] ?? "")).replace(/0+$/, "");
-  if (integer !== "0" && (integer !== "1" || fraction !== "")) {
-    throw error("Enter a decimal percentage from 0 to 100.");
-  }
-  if (integer === "1" && name === "aql") {
+  const fraction = percentToFraction(text, error);
+  if (fraction === "1" && name === "aql") {
     throw error("Enter an AQL below 100% and an LTPD greater than AQL.");
   }
-  if (fraction.length > 12) {
-    throw error("Enter a percentage with at most 10 decimal places, excluding trailing zeros.");
-  }
-  return fraction ? `${integer}.${fraction}` : integer;
+  return fraction;
 }
 
 const csvHeaders = [

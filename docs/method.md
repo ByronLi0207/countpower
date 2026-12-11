@@ -228,6 +228,7 @@ The test is one-sided. Its direction follows from whether the rate or count to d
 | `--max` | largest sample size to check | 500, or the lot size if smaller |
 | `--csv` | write all results by sample size to standard output | |
 | `--input` | read design JSON from a file or use `-` for standard input | |
+| `--per-week` | expected enrollments per week as a positive whole number, for the binomial text summary | |
 
 Tests check at most 500 draws. Finite lots can contain up to 1,000,000 items. Exit status 1 means no sample size met the target, including with `--csv`. The summary shows the best candidate within the search limit. Exit status 2 means an input error.
 
@@ -243,6 +244,28 @@ Reject the null if the sample has 15 or more occurrences of the counted event.
 Binomial model with null boundary p0 = 0.20 and planning alternative p1 = 0.40.
 Power: 0.901226 (target 0.90). Attained significance level: 0.0366369 (limit 0.05).
 Use --csv for results by sample size.
+```
+
+For `--p0`, `--p1`, `--alpha`, and `--power`, you can copy percentage values
+such as `24.5%` from a worksheet. In a binomial text summary, `--per-week`
+rounds the required enrollment time up to whole weeks when the design meets
+target power. Use the expected number of trials you will enroll each week.
+
+For a claims routing pilot, the agreed ceiling for manual reassignments is
+24.5%, the planning rate is 14.5%, and 45 claims enter the pilot each week.
+Apply the cutoff once after collecting the full sample.
+
+```sh
+node bin/countpower.js binomial --p0 '24.5%' --p1 '14.5%' --alpha '5%' --power '80%' --per-week 45
+```
+
+```text
+Target power met. Sample size: 100.
+Reject the null if the sample has 17 or fewer occurrences of the counted event.
+Binomial model with null boundary p0 = 0.245 and planning alternative p1 = 0.145.
+Power: 0.805645 (target 0.8). Attained significance level: 0.0477591 (limit 0.05).
+Estimated enrollment: 3 weeks at 45 trials per week.
+Use --csv without --per-week for results by sample size.
 ```
 
 ## Set a rule for one lot
