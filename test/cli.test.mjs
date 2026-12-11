@@ -195,8 +195,7 @@ test("fixed lot quotas reject bad counts and conflicting settings", () => {
   for (const [args, error] of [
     ...["", "49,0", "49.0000000000000001", "121"].map((count) => [[...lot, "--sample-size", count], range]),
     [[...lot, "--sample-size", "49", "--max", "49"], /Use --sample-size or --max/],
-    [[...lot, "--sample-size", "49", "--csv"], /available in the lot text summary/],
-    [[...lot, "--sample-size", "49", "--design-csv"], /available in the lot text summary/],
+    [[...lot, "--sample-size", "49", "--csv"], /Use --max with --csv to list results by sample size/],
     [["--input", saved, "--sample-size", "49"], /Use --sample-size with binomial or lot and explicit test parameters/],
   ]) {
     const { status, stdout, stderr } = run(...args);

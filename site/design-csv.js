@@ -12,8 +12,8 @@ const fullTableHeaders = [
   "engine_version", "csv_schema_version",
 ];
 
-function serializeCsv(settings, { rows, firstMeeting, bestPower }, selectedOnly) {
-  const selected = firstMeeting ?? bestPower;
+function serializeCsv(settings, { rows, firstMeeting, bestPower }, selectedOnly, selectedRow) {
+  const selected = selectedRow ?? firstMeeting ?? bestPower;
   const candidates = selectedOnly ? [selected] : rows;
   const rejectionComparison = settings.direction === "greater" ? ">=" : "<=";
   const finiteLot = settings.model === "hypergeometric";
@@ -50,6 +50,6 @@ export function serializeDesignCsv(settings, design) {
   return serializeCsv(settings, design, false);
 }
 
-export function serializeSelectedDesignCsv(settings, design) {
-  return serializeCsv(settings, design, true);
+export function serializeSelectedDesignCsv(settings, design, selectedRow) {
+  return serializeCsv(settings, design, true, selectedRow);
 }

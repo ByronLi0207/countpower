@@ -249,6 +249,19 @@ Power: 0.724724 (target 0.80). Attained significance level: 0.0132796 (limit 0.0
 Use --max 49 --csv in place of --sample-size for results by sample size.
 ```
 
+For a permit audit handoff, combine `--sample-size` with `--design-csv` to
+export the booked number of reviews as one data row. A quota below the power
+target still produces the row with `meets_target=false` and exits with status 1.
+
+```sh
+node bin/countpower.js lot --size 120 --k0 12 --k1 24 --sample-size 49 --design-csv
+```
+
+```csv
+model,direction,population_size,null_value,alternative_value,nominal_alpha,target_power,max_sample_size,sample_size,critical_count,comparison,attained_alpha,power,meets_target,attained_alpha_comparison
+hypergeometric,greater,120,12,24,0.05,0.80,49,49,9,>=,0.01327956744184709,0.724724244213838,false,below
+```
+
 ## Set the test limits
 
 | Option | Meaning | Default |
@@ -256,7 +269,7 @@ Use --max 49 --csv in place of --sample-size for results by sample size.
 | `--alpha` | significance level | 0.05 |
 | `--power` | target power | 0.80 |
 | `--max` | largest sample size to check | 500, or the lot size if smaller |
-| `--sample-size` | evaluate exactly this many trials or draws in the text summary | |
+| `--sample-size` | evaluate exactly this many trials or draws in the text summary or a lot design CSV | |
 | `--csv` | write all results by sample size to standard output | |
 | `--design-csv` | write the selected result to standard output as one CSV data row | |
 | `--input` | read design JSON from a file or use `-` for standard input | |

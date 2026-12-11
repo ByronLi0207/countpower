@@ -27,6 +27,7 @@ Options:
   --power <b>   target power (default 0.80)
   --max <n>     largest sample size to check (up to ${MAX_SAMPLE_SIZE}, or the lot size if smaller)
   --sample-size <n>  evaluate exactly n trials or draws in the text summary
+                     or with lot --design-csv
   --input       read design JSON from a file or use - for standard input
   --csv         print one row per sample size as CSV
   --design-csv  print only the selected design row as CSV
@@ -118,7 +119,10 @@ function readSettings(argv) {
       fail("Use --sample-size with binomial or lot and explicit test parameters.");
     }
     if (values.max !== undefined) fail("Use --sample-size or --max, or omit both.");
-    if (values.csv || designCsv) fail(`--sample-size is available in the ${model} text summary.`);
+    if (model === "lot" && values.csv) fail("Use --max with --csv to list results by sample size.");
+    if (model === "binomial" && (values.csv || designCsv)) {
+      fail("--sample-size is available in the binomial text summary.");
+    }
   }
   const weeklyVolume = values["per-week"]?.trim();
   const perWeek = weeklyVolume === undefined ? undefined : Number(weeklyVolume);
@@ -247,7 +251,7 @@ if (command === "acceptance") {
     const design = analyzeDesign(settings, { includeAlphaComparison: true });
     const row = input.fixedSize ? design.rows.at(-1) : design.firstMeeting ?? design.bestPower;
     if (input.csv) process.stdout.write(serializeDesignCsv(settings, design));
-    else if (input.designCsv) process.stdout.write(serializeSelectedDesignCsv(settings, design));
+    else if (input.designCsv) process.stdout.write(serializeSelectedDesignCsv(settings, design, row));
     else console.log(summary(settings, row, input));
     process.exitCode = row.meetsTarget ? 0 : 1;
   } catch (error) {

@@ -28,6 +28,27 @@ test("the CLI writes one selected design row for a weekly handoff", () => {
   ].join("\r\n"));
 });
 
+test("the lot design CSV reports the booked permit review quota and its verdict", () => {
+  const cases = [
+    [["120", "12", "24", "49"], 1,
+      "hypergeometric,greater,120,12,24,0.05,0.80,49,49,9,>=,0.01327956744184709,0.724724244213838,false,below"],
+    [["156", "15", "31", "55"], 0,
+      "hypergeometric,greater,156,15,31,0.05,0.80,55,55,9,>=,0.03636132692928916,0.8463318967877183,true,below"],
+  ];
+  for (const [[size, k0, k1, booked], expectedStatus, expectedRow] of cases) {
+    const { status, stdout, stderr } = runCli("lot", "--size", size, "--k0", k0, "--k1", k1,
+      "--sample-size", booked, "--design-csv");
+    assert.equal(status, expectedStatus, stderr);
+    assert.equal(stderr, "");
+    assert.equal(stdout, [
+      "model,direction,population_size,null_value,alternative_value,nominal_alpha,target_power,max_sample_size,"
+        + "sample_size,critical_count,comparison,attained_alpha,power,meets_target,attained_alpha_comparison",
+      expectedRow,
+      "",
+    ].join("\r\n"));
+  }
+});
+
 test("selected CSV replays a BOM and CRLF design and preserves a barely missed target", (t) => {
   const temp = mkdtempSync(join(tmpdir(), "countpower-selected-design-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
