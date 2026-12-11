@@ -99,6 +99,57 @@ test("lot design prints the lower-tail rule and model inputs", () => {
   ]);
 });
 
+test("a fixed lot quota reports its own power rather than an earlier qualifying size", () => {
+  const lot = ["lot", "--size", "120", "--k0", "12", "--k1", "24"];
+  const fixed = run(...lot, "--sample-size", "49");
+  assert.equal(fixed.status, 1, fixed.stderr);
+  assert.equal(fixed.stderr, "");
+  assert.match(fixed.stdout, /^Fixed sample size: 49\. Target power not met\./);
+  assert.match(fixed.stdout, /9 or more marked items/);
+  assert.match(fixed.stdout, /Power: 0\.724724 .*Attained significance level: 0\.0132796/);
+
+  const capped = run(...lot, "--max", "49");
+  assert.equal(capped.status, 0, capped.stderr);
+  assert.match(capped.stdout, /^Target power met\. Sample size: 47\./);
+});
+
+test("fixed lot quotas handle one draw and a complete lower-tail census", () => {
+  const one = run("lot", "--size", "4", "--k0", "1", "--k1", "3", "--alpha", "25%", "--power", "75%",
+    "--sample-size", "1");
+  assert.equal(one.status, 0, one.stderr);
+  assert.match(one.stdout, /^Fixed sample size: 1\. Target power met\./);
+  assert.match(one.stdout, /1 or more marked items/);
+  assert.match(one.stdout, /Power: 0\.75 .*Attained significance level: 0\.25/);
+
+  const census = run("lot", "--size", "4", "--k0", "3", "--k1", "1", "--power", "100%", "--sample-size", "4");
+  assert.equal(census.status, 0, census.stderr);
+  assert.match(census.stdout, /^Fixed sample size: 4\. Target power met\./);
+  assert.match(census.stdout, /2 or fewer marked items/);
+  assert.match(census.stdout, /Power: 1 .*Attained significance level: 0 /);
+
+  const noCutoff = run("lot", "--size", "4", "--k0", "1", "--k1", "3", "--sample-size", "1");
+  assert.equal(noCutoff.status, 1, noCutoff.stderr);
+  assert.match(noCutoff.stdout, /No count in a sample of this size rejects the null\./);
+});
+
+test("fixed lot quotas reject bad counts and conflicting settings", () => {
+  const lot = ["lot", "--size", "120", "--k0", "12", "--k1", "24"];
+  const range = /--sample-size: Sample size must be an integer from 1 to 120/;
+  for (const [args, error] of [
+    ...["", "49,0", "49.0000000000000001", "121"].map((count) => [[...lot, "--sample-size", count], range]),
+    [[...lot, "--sample-size", "49", "--max", "49"], /Use --sample-size or --max/],
+    [[...lot, "--sample-size", "49", "--csv"], /available in the lot text summary/],
+    [[...lot, "--sample-size", "49", "--design-csv"], /available in the lot text summary/],
+    [["binomial", "--p0", "0.20", "--p1", "0.40", "--sample-size", "49"], /Use --sample-size with lot/],
+  ]) {
+    const { status, stdout, stderr } = run(...args);
+    assert.equal(status, 2, stderr);
+    assert.equal(stdout, "");
+    assert.match(stderr, error);
+    assert.doesNotMatch(stderr, /node:internal/);
+  }
+});
+
 test("a design piped to standard input matches the same design file", () => {
   const input = fileURLToPath(new URL("../examples/custom-design.json", import.meta.url));
   const file = run("--input", input);

@@ -7,7 +7,9 @@ const headerAliases = new Map([
   ["producer_risk", "alpha"], ["consumer_risk", "beta"],
 ]);
 const quantityHeaders = new Set(["quantity", "qty", "received_quantity", "received_qty", "received_qty_(pcs)", "lot_size_(pcs)"]);
-const erpAliases = new Map([["aql_%", "aql"], ["ltpd_%", "ltpd"], ["item", "part"]]);
+const percentAliases = new Map([
+  ["aql_%", "aql"], ["ltpd_%", "ltpd"], ["producer_risk_%", "alpha"], ["consumer_risk_%", "beta"],
+]);
 const receivingMetadata = new Set(["supplier", "po", "po_number"]);
 const handoffAliases = new Map([
   ["inspection_lot", "lot_id"], ["received_qty_(pcs)", "lot_size"], ["lot_size_(pcs)", "lot_size"],
@@ -156,7 +158,7 @@ export function parseAcceptanceCsv(text, source = "CSV", {
   const fallbackAliases = new Map();
   const inputHeaders = headerRecord.fields.map(({ value }) => value.trim());
   const normalizedHeaders = inputHeaders.map((header) => header.toLowerCase()
-    .replace(/[^\S\r\n]+/g, "_").replace(/^(aql|ltpd)%$/, "$1_%"));
+    .replace(/[^\S\r\n]+/g, "_").replace(/^(aql|ltpd|producer_risk|consumer_risk)%$/, "$1_%"));
   const compareQuantityAliases = strictReceivingAliases && receivedQty && normalizedHeaders.includes("received_qty")
     && !normalizedHeaders.some((header) => (handoffAliases.get(header) ?? headerAliases.get(header)) === "lot_size");
   const explicitLotId = normalizedHeaders.includes("lot_id") || normalizedHeaders.includes("inspection_lot");
@@ -168,7 +170,8 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     if (!handoff && receivingMetadata.has(normalized)) return normalized;
     if (checkTimeRequired && normalized === "check_(s/pc)") return "check_seconds";
     if (dailyDockSummary && normalized === "setup_(min/lot)") return "setup_minutes";
-    const erpAlias = receivedQty && normalized === "received_qty" ? "lot_size" : erpAliases.get(normalized);
+    const erpAlias = receivedQty && normalized === "received_qty" ? "lot_size"
+      : normalized === "item" ? "part" : percentAliases.get(normalized);
     if (erpAlias !== undefined || (lotNumberIsFallback && normalized === "lot_number")) {
       fallbackAliases.set(index, erpAlias ?? "lot_id");
       return header;
@@ -226,7 +229,8 @@ export function parseAcceptanceCsv(text, source = "CSV", {
   }
   const partColumn = headerColumns.get("part");
   const lotIdColumn = headerColumns.get("lot_id");
-  const percentFields = new Set(requiredHeaders.filter((name) => normalizedHeaders[columns[name] - 1] === `${name}_%`));
+  const percentFields = new Set(Object.entries(columns).filter(([name, column]) =>
+    percentAliases.get(normalizedHeaders[column - 1]) === name).map(([name]) => name));
   const reportColumns = percent || receivedQty || percentFields.size > 0 || normalizedHeaders[partColumn - 1] === "item"
     || (lotNumberIsFallback && normalizedHeaders.includes("lot_number"));
   const inputColumns = Object.fromEntries([
@@ -265,6 +269,10 @@ export function parseAcceptanceCsv(text, source = "CSV", {
         usesPercentSuffix ||= value.endsWith("%");
         value = qualityFraction(value, name, percent || percentFields.has(name), (message) =>
           csvError(cell.line, column, message, headers[column - 1]));
+      } else if ((name === "alpha" || name === "beta") && value !== "" &&
+          (percentFields.has(name) || value.endsWith("%"))) {
+        usesPercentSuffix ||= value.endsWith("%");
+        value = percentToFraction(value, (message) => csvError(cell.line, column, message, headers[column - 1]));
       }
       if (value.includes(",")) {
         if (!groupedNumber.test(value)) {

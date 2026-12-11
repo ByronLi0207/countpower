@@ -26,7 +26,9 @@ If a CSV row gives a Quantity, use Lot Size for the number of pieces in the lot.
 Use --received-qty to read Received Qty when Lot Size is absent.
 For AQL and LTPD, use fractions (0.01), a percent suffix (1%), or --percent
 for bare percentages (1). AQL % and LTPD % are fallback CSV percentage headers.
-Enter risk limits as decimal fractions, such as 0.05 for 5%.
+Enter risk flags as decimal fractions, such as 0.05 for 5%. CSV risk cells also
+accept a percent suffix. Producer Risk % and Consumer Risk % are fallback CSV
+headers for bare percentages.
 Finite lots use floor(N * AQL)
 and ceil(N * LTPD) as the numbers of defective items at the two risk limits.
 The maximum sample size defaults to ${MAX_ACCEPTANCE_SAMPLE_SIZE}. Use --max to set a lower limit.

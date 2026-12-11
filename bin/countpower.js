@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { serializeDesignCsv } from "../site/design-csv.js";
+import { serializeDesignCsv, serializeSelectedDesignCsv } from "../site/design-csv.js";
 import { parseDesignSettings, parseWholeCount } from "../site/design-settings.js";
 import { analyzeDesign, MAX_SAMPLE_SIZE } from "../site/power.js";
 import { runAcceptance } from "./acceptance.js";
@@ -10,7 +10,7 @@ import { percentToFraction } from "./percent.js";
 const usage = `Usage:
   countpower binomial --p0 0.20 --p1 0.40 [options]
   countpower lot --size 120 --k0 12 --k1 24 [options]
-  countpower --input <settings.json|-> [--csv]
+  countpower --input <settings.json|-> [--csv | --design-csv]
   countpower acceptance --help
 
 binomial   independent trials; p0 is the null rate, p1 the rate to detect
@@ -26,8 +26,10 @@ Options:
   --alpha <a>   significance level (default 0.05)
   --power <b>   target power (default 0.80)
   --max <n>     largest sample size to check (up to ${MAX_SAMPLE_SIZE}, or the lot size if smaller)
+  --sample-size <n>  evaluate exactly n draws in the lot text summary
   --input       read design JSON from a file or use - for standard input
   --csv         print one row per sample size as CSV
+  --design-csv  print only the selected design row as CSV
   --per-week <n>  estimate enrollment weeks in the binomial text summary
   --help        show this message
 
@@ -88,10 +90,11 @@ function readSettings(argv) {
       size: { type: "string" }, k0: { type: "string" }, k1: { type: "string" },
       alpha: { type: "string" },
       power: { type: "string" },
-      max: { type: "string" },
+      max: { type: "string" }, "sample-size": { type: "string" },
       "per-week": { type: "string" },
       input: { type: "string", multiple: true },
       csv: { type: "boolean", default: false },
+      "design-csv": { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
   });
@@ -105,6 +108,14 @@ function readSettings(argv) {
     if (seen.has(token.name)) fail(`Pass --${token.name} only once.`);
     seen.add(token.name);
   }
+  const designCsv = values["design-csv"];
+  if (values.csv && designCsv) fail("Choose either --csv or --design-csv.");
+  const fixedSize = values["sample-size"] !== undefined;
+  if (fixedSize) {
+    if (positionals[0] !== "lot" || values.input !== undefined) fail("Use --sample-size with lot and its test parameters.");
+    if (values.max !== undefined) fail("Use --sample-size or --max, or omit both.");
+    if (values.csv || designCsv) fail("--sample-size is available in the lot text summary.");
+  }
   const weeklyVolume = values["per-week"]?.trim();
   const perWeek = weeklyVolume === undefined ? undefined : Number(weeklyVolume);
   if (perWeek !== undefined) {
@@ -112,8 +123,9 @@ function readSettings(argv) {
       fail("--per-week: Enter a positive whole number of trials per week.");
     }
     if (values.csv) fail("--per-week is available in the binomial text summary. Remove --csv to see the estimate.");
+    if (designCsv) fail("--per-week is available in the binomial text summary. Remove --design-csv to see the estimate.");
   }
-  const output = { csv: values.csv, perWeek };
+  const output = { csv: values.csv, designCsv, fixedSize, perWeek };
   if (values.input !== undefined) {
     if (values.input.length !== 1) fail("Pass exactly one settings file to --input.");
     const testOptions = ["p0", "p1", "size", "k0", "k1", "alpha", "power", "max"];
@@ -151,13 +163,14 @@ function readSettings(argv) {
     const populationSize = parseWholeCount(required(values, "size"));
     const nullValue = parseWholeCount(required(values, "k0"));
     const alternativeValue = parseWholeCount(required(values, "k1"));
+    const max = values["sample-size"] ?? values.max;
     return {
       ...output,
       settings: {
         model: "hypergeometric",
         direction: alternativeValue > nullValue ? "greater" : "less",
         populationSize, nullValue, alternativeValue, ...common,
-        maxSampleSize: values.max === undefined ? Math.min(MAX_SAMPLE_SIZE, populationSize) : parseWholeCount(values.max),
+        maxSampleSize: max === undefined ? Math.min(MAX_SAMPLE_SIZE, populationSize) : parseWholeCount(max),
       },
     };
   }
@@ -174,13 +187,14 @@ function formatProbability(value, roundedToEndpoint, threshold, belowThreshold) 
   return String((rounded < limit) === belowThreshold ? rounded : value);
 }
 
-function summary(settings, design, perWeek) {
+function summary(settings, row, { perWeek, fixedSize }) {
   const lot = settings.model === "hypergeometric";
   const greater = settings.direction === "greater";
   const unit = lot ? "marked items" : "occurrences of the counted event";
   const lines = [];
-  const row = design.firstMeeting ?? design.bestPower;
-  if (design.firstMeeting) {
+  if (fixedSize) {
+    lines.push(`Fixed sample size: ${row.sampleSize}. Target power ${row.meetsTarget ? "met" : "not met"}.`);
+  } else if (row.meetsTarget) {
     lines.push(`Target power met. Sample size: ${row.sampleSize}.`);
   } else {
     lines.push(`No sample size up to ${settings.maxSampleSize} reaches the target power.`);
@@ -200,13 +214,17 @@ function summary(settings, design, perWeek) {
     : alphaLimit;
   const power = formatProbability(row.power, row.powerRoundedToEndpoint, settings.targetPower, !row.meetsTarget);
   lines.push(`Power: ${power} (target ${settings.targetPower}). Attained significance level: ${alpha} (limit ${alphaLimit}).`);
-  if (design.firstMeeting && perWeek !== undefined) {
+  if (row.meetsTarget && perWeek !== undefined) {
     const weeks = Math.ceil(row.sampleSize / perWeek);
     lines.push(`Estimated enrollment: ${weeks} ${weeks === 1 ? "week" : "weeks"} at ${perWeek} ${perWeek === 1 ? "trial" : "trials"} per week.`);
   }
-  lines.push(perWeek === undefined
-    ? "Use --csv for results by sample size."
-    : "Use --csv without --per-week for results by sample size.");
+  if (fixedSize) {
+    lines.push(`Use --max ${row.sampleSize} --csv in place of --sample-size for results by sample size.`);
+  } else {
+    lines.push(perWeek === undefined
+      ? "Use --csv for results by sample size."
+      : "Use --csv without --per-week for results by sample size.");
+  }
   return lines.join("\n");
 }
 
@@ -214,17 +232,20 @@ const [command, ...args] = process.argv.slice(2);
 if (command === "acceptance") {
   process.exitCode = runAcceptance(args);
 } else {
+  let input;
   let settings;
   try {
-    const input = readSettings(process.argv.slice(2));
+    input = readSettings(process.argv.slice(2));
     settings = input.settings;
     if (input.perWeek !== undefined && settings.model !== "binomial") {
       fail("--per-week is available for binomial designs.");
     }
     const design = analyzeDesign(settings, { includeAlphaComparison: true });
+    const row = input.fixedSize ? design.rows.at(-1) : design.firstMeeting ?? design.bestPower;
     if (input.csv) process.stdout.write(serializeDesignCsv(settings, design));
-    else console.log(summary(settings, design, input.perWeek));
-    process.exitCode = design.firstMeeting ? 0 : 1;
+    else if (input.designCsv) process.stdout.write(serializeSelectedDesignCsv(settings, design));
+    else console.log(summary(settings, row, input));
+    process.exitCode = row.meetsTarget ? 0 : 1;
   } catch (error) {
     const lot = settings?.model === "hypergeometric";
     const option = {
@@ -233,10 +254,11 @@ if (command === "acceptance") {
       populationSize: "size",
       alpha: "alpha",
       targetPower: "power",
-      maxSampleSize: "max",
+      maxSampleSize: input?.fixedSize ? "sample-size" : "max",
     }[error.field];
-    const message = error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION"
+    let message = error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION"
       ? error.message.split(". ")[0] : error.message;
+    if (option === "sample-size") message = message.replace(/^Maximum sample size/, "Sample size");
     fail(option ? `--${option}: ${message}` : message);
   }
 }

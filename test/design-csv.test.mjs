@@ -15,6 +15,57 @@ const runCli = (...args) => spawnSync(process.execPath, ["bin/countpower.js", ..
 });
 const replay = (path) => runCli("--input", path, "--csv");
 
+test("the CLI writes one selected design row for a weekly handoff", () => {
+  const args = ["binomial", "--p0", "0.18", "--p1", "0.30", "--power", "0.85", "--max", "160"];
+  const { status, stdout, stderr } = runCli(...args, "--design-csv");
+  assert.equal(status, 0, stderr);
+  assert.equal(stderr, "");
+  assert.equal(stdout, [
+    "model,direction,population_size,null_value,alternative_value,nominal_alpha,target_power,max_sample_size,"
+      + "sample_size,critical_count,comparison,attained_alpha,power,meets_target,attained_alpha_comparison",
+    "binomial,greater,,0.18,0.30,0.05,0.85,160,90,23,>=,0.046387308853340074,0.8500460690297578,true,below",
+    "",
+  ].join("\r\n"));
+});
+
+test("selected CSV replays a BOM and CRLF design and preserves a barely missed target", (t) => {
+  const temp = mkdtempSync(join(tmpdir(), "countpower-selected-design-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const path = join(temp, "r\u00e9sum\u00e9.json");
+  const saved = {
+    schemaVersion: 1, model: "binomial", direction: "greater", nullValue: "0.049999999999",
+    alternativeValue: "0.799999999999", alpha: "0.05", targetPower: "0.80", maxSampleSize: 2,
+  };
+  writeFileSync(path, "\uFEFF" + JSON.stringify(saved, null, 2).replaceAll("\n", "\r\n") + "\r\n");
+  const { status, stdout, stderr } = runCli("--input", path, "--design-csv");
+  assert.equal(status, 1, stderr);
+  assert.equal(stderr, "");
+  const [header, row, end] = stdout.split("\r\n");
+  assert.equal(end, "");
+  const cells = row.split(",");
+  const fields = header.split(",");
+  assert.equal(cells[fields.indexOf("sample_size")], "1");
+  assert.equal(cells[fields.indexOf("power")], "0.799999999999");
+  assert.equal(cells[fields.indexOf("meets_target")], "false");
+});
+
+test("selected CSV leaves an impossible cutoff blank and rejects conflicting modes", () => {
+  const args = ["binomial", "--p0", "0.20", "--p1", "0.40", "--max", "1", "--design-csv"];
+  const result = runCli(...args);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /\r\nbinomial,greater,,0\.20,0\.40,0\.05,0\.80,1,1,,,0,0,false,below\r\n$/);
+
+  for (const [options, error] of [
+    [["--csv"], /Choose either --csv or --design-csv/],
+    [["--per-week", "12"], /Remove --design-csv to see the estimate/],
+  ]) {
+    const conflict = runCli(...args, ...options);
+    assert.equal(conflict.status, 2);
+    assert.equal(conflict.stdout, "");
+    assert.match(conflict.stderr, error);
+  }
+});
+
 test("the inspection CSV records the search, first match and power drop", () => {
   const output = execFileSync(process.execPath, [
     "bin/countpower.js", "lot", "--size", "120", "--k0", "12", "--k1", "24", "--csv",

@@ -211,6 +211,65 @@ const runInput = (input, ...args) => spawnSync(
   process.execPath, [cli, "acceptance", "--input", "-", "--csv", ...args], { encoding: "utf8", input },
 );
 
+test("acceptance reads risk percentage points from the proofing policy export", () => {
+  const result = runInput('Part,AQL,LTPD,Producer Risk %,Consumer Risk %\r\n"Navigation, e-book",1%,5%,2.5,7.5\r\n',
+    "--csv", "--details");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^met,"Navigation, e-book",,2,,194,5,,0\.013991850708205357,,0\.0741384132000683\r?$/m);
+  assert.match(result.stderr, /alpha="Producer Risk %", beta="Consumer Risk %"/);
+  assert.match(result.stderr, /^AQL 0\.01, LTPD 0\.05, alpha 0\.025, beta 0\.075$/m);
+});
+
+test("acceptance keeps quoted UTF-8 parts and defaults blank percentage risk cells", () => {
+  const input = '\uFEFFPart,AQL,LTPD,Producer Risk%,Consumer Risk%\r\n"Caf\u00e9, e-book",1%,5%," ",\r\n';
+  const { status, stdout, stderr } = runInput(input, "--details");
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /^met,"Caf\u00e9, e-book",,2,,132,3,/m);
+  assert.match(stderr, /alpha="Producer Risk%", beta="Consumer Risk%"/);
+  assert.match(stderr, /^AQL 0\.01, LTPD 0\.05, alpha 0\.05, beta 0\.10$/m);
+});
+
+test("acceptance gives exact risk columns precedence over percentage aliases even when blank", () => {
+  const input = "AQL,LTPD,Producer Risk %,Consumer Risk %,alpha,beta\r\n"
+    + "1%,5%,invalid,invalid,.025,.075\r\n1%,5%,2.5,7.5,,";
+  const { status, stdout, stderr } = runInput(input, "--details");
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /^met,,,2,,194,5,/m);
+  assert.match(stdout, /^met,,,3,,132,3,/m);
+  assert.match(stderr, /alpha="alpha", beta="beta"/);
+  assert.match(stderr, /^AQL 0\.01, LTPD 0\.05, alpha \.025, beta \.075$/m);
+  assert.match(stderr, /^AQL 0\.01, LTPD 0\.05, alpha 0\.05, beta 0\.10$/m);
+});
+
+test("acceptance locates competing percentage risk headers and invalid percentages", () => {
+  const cases = [
+    ["AQL,LTPD,Producer Risk%,Producer Risk %\n.01,.05,2.5,7.5",
+      /CSV line 1, column 4 \(alpha\): Duplicate header\. Keep either this column or column 3/],
+    ["AQL,LTPD,Producer Risk %,Consumer Risk %\n.01,.05,0,7.5",
+      /CSV line 2, column 3 \(alpha\): Producer risk.*strictly between 0 and 1/],
+    ["AQL,LTPD,Producer Risk %,Consumer Risk %\n.01,.05,2.5,100%",
+      /CSV line 2, column 4 \(beta\): Consumer risk.*strictly between 0 and 1/],
+    ['AQL,LTPD,Producer Risk %,Consumer Risk %\n.01,.05,2.5,"7,5"',
+      /CSV line 2, column 4 \(beta\):.*Use a decimal point/],
+    ["AQL,LTPD,alpha,beta\n.01,.05,0.00000000001%,.075",
+      /CSV line 2, column 3 \(alpha\):.*at most 10 decimal places/],
+  ];
+  for (const [input, diagnostic] of cases) {
+    const { status, stdout, stderr } = runInput(input);
+    assert.equal(status, 2, stderr);
+    assert.equal(stdout, "");
+    assert.match(stderr, diagnostic);
+  }
+});
+
+test("acceptance preserves risk units with --percent and accepts exact percentage precision", () => {
+  const input = "AQL,LTPD,Lot Size,alpha,beta\n1,5,31,.025,0.0000000001000%";
+  const { status, stdout, stderr } = runInput(input, "--percent", "--details");
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /^met,,,2,31,30,0,0,0,2,0\r?$/m);
+  assert.match(stderr, /^AQL 0\.01, LTPD 0\.05, alpha \.025, beta 0\.000000000001$/m);
+});
+
 test("acceptance reads percent quality levels and prefers exact quality headers", () => {
   const smallLot = "met,,,2,31,21,0,0,0,2,0.0967741935483871";
   const secondLot = "met,,,3,240,53,1,1,0,16,0.09427774043256792";

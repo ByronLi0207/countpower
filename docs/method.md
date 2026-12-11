@@ -109,6 +109,20 @@ Use **Download design CSV** for the selected row and **Download results CSV**
 for the search across all sample sizes. The CLI's `--csv` writes the full
 table to standard output.
 
+Use `--design-csv` for the same two-line handoff as **Download design CSV**,
+including with `--input`. If the search falls short, the CSV contains the
+best candidate with `meets_target=false` and the command exits with status 1.
+For a membership renewal pilot, export the selected design for the scheduling sheet.
+
+```sh
+node bin/countpower.js binomial --p0 0.18 --p1 0.30 --power 0.85 --max 160 --design-csv
+```
+
+```csv
+model,direction,population_size,null_value,alternative_value,nominal_alpha,target_power,max_sample_size,sample_size,critical_count,comparison,attained_alpha,power,meets_target,attained_alpha_comparison
+binomial,greater,,0.18,0.30,0.05,0.85,160,90,23,>=,0.046387308853340074,0.8500460690297578,true,below
+```
+
 ```sh
 node bin/countpower.js lot --size 120 --k0 12 --k1 24 --csv
 ```
@@ -219,6 +233,22 @@ Use --csv for results by sample size.
 
 The test is one-sided. Its direction follows from whether the rate or count to detect is above or below the null boundary. Choose the sample size before observing outcomes.
 
+When a collections audit has exactly 49 checks booked from a roster of 120
+records, use `--sample-size 49` in the lot text summary to check the booked
+size directly. Exit status 1 means that size falls short of the power target.
+
+```sh
+node bin/countpower.js lot --size 120 --k0 12 --k1 24 --sample-size 49
+```
+
+```text
+Fixed sample size: 49. Target power not met.
+Reject the null if the sample has 9 or more marked items.
+Hypergeometric model with lot size 120, null boundary k0 = 12, and planning alternative k1 = 24.
+Power: 0.724724 (target 0.80). Attained significance level: 0.0132796 (limit 0.05).
+Use --max 49 --csv in place of --sample-size for results by sample size.
+```
+
 ## Set the test limits
 
 | Option | Meaning | Default |
@@ -226,11 +256,13 @@ The test is one-sided. Its direction follows from whether the rate or count to d
 | `--alpha` | significance level | 0.05 |
 | `--power` | target power | 0.80 |
 | `--max` | largest sample size to check | 500, or the lot size if smaller |
+| `--sample-size` | evaluate exactly this many draws in the lot text summary | |
 | `--csv` | write all results by sample size to standard output | |
+| `--design-csv` | write the selected result to standard output as one CSV data row | |
 | `--input` | read design JSON from a file or use `-` for standard input | |
 | `--per-week` | expected enrollments per week as a positive whole number, for the binomial text summary | |
 
-Tests check at most 500 draws. Finite lots can contain up to 1,000,000 items. Exit status 1 means no sample size met the target, including with `--csv`. The summary shows the best candidate within the search limit. Exit status 2 means an input error.
+Tests check at most 500 draws. Finite lots can contain up to 1,000,000 items. In a search, exit status 1 means no sample size met the target, including in CSV output. The search summary shows the best candidate within the limit. Exit status 2 means an input error.
 
 For example, set the target power to 0.90 and check up to 120 draws.
 
@@ -347,15 +379,17 @@ and surrounding spaces do not matter.
 | AQL | `aql`, `AQL %` | Yes | `0.01` or `1%` |
 | LTPD | `ltpd`, `LTPD %` | Yes | `0.05` or `5%` |
 | Total pieces in the lot | `Lot Size`, `lot_size`, `Received Qty` with `--received-qty` | For a shipment | `"1,200"` |
-| Producer risk limit | `Producer Risk`, `producer_risk`, `alpha` | Optional | `0.05` |
-| Consumer risk limit | `Consumer Risk`, `consumer_risk`, `beta` | Optional | `0.10` |
+| Producer risk limit | `Producer Risk`, `producer_risk`, `alpha`, `Producer Risk %` | Optional | `0.05` or `5%` |
+| Consumer risk limit | `Consumer Risk`, `consumer_risk`, `beta`, `Consumer Risk %` | Optional | `0.10` or `10%` |
 | Part | `part`, `Item` | Optional | `M8 flange bolt` |
 | Lot ID | `Lot ID`, `lot_id`, `Lot Number` | Optional | `FB-261210-07` |
 
 In `AQL` and `LTPD`, enter decimal fractions or add a percent sign to each
 percentage. With `--percent` or a percent header (`AQL %` or `LTPD %`, with or
-without the space), a bare number such as `0.65` means 0.65%. Risk limits use
-decimal fractions and a blank risk uses its default. Use a decimal point and
+without the space), a bare number such as `0.65` means 0.65%. In CSV risk
+columns, use a decimal fraction or a percent suffix. When the standard risk
+column is absent, `Producer Risk %` or `Consumer Risk %` also accepts bare
+percentage points. A blank risk uses its default. Use a decimal point and
 quote any number with thousands separators, such as `"1,200"`.
 
 Enter the shipment's total pieces in `Lot Size`. Add `--received-qty` when
@@ -371,6 +405,23 @@ Run from the cloned repository root. [The example](../examples/receiving-lots.cs
 
 ```sh
 node bin/countpower.js acceptance --input examples/receiving-lots.csv
+```
+
+For a recurring digital proofing policy, save the following as `accessibility-policy.csv`
+and draw independent checks from the work stream.
+
+```csv
+Part,AQL,LTPD,Producer Risk %,Consumer Risk %
+"Navigation, e-book",1%,5%,2.5,7.5
+```
+
+```sh
+node bin/countpower.js acceptance --input accessibility-policy.csv --csv
+```
+
+```csv
+status,part,lot_id,input_line,lot_size,sample_size,acceptance_number,aql_defective_count,producer_risk,ltpd_defective_count,consumer_risk
+met,"Navigation, e-book",,2,,194,5,,0.013991850708205357,,0.0741384132000683
 ```
 
 ### Read lots from standard input
