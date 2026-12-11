@@ -242,6 +242,60 @@ test("acceptance reads percent quality levels and prefers exact quality headers"
   assert.equal(fields[9], "65");
 });
 
+test("acceptance reads compact percent headers with surrounding spaces", () => {
+  const input = '" aQl% "," lTpD% ",Item,Lot Number,Received Qty\r\n\r\n0.8,7%,Ferrule,F-0180,180\r\n';
+  const { status, stdout, stderr } = runInput(input, "--received-qty");
+  assert.equal(status, 0, stderr);
+  assert.equal(stdout, `${csvHeader}\r\nmet,Ferrule,F-0180,3,180,48,1,1,0,13,0.09308573529733202\r\n`);
+  assert.match(stderr, /AQL="aQl%", LTPD="lTpD%"/);
+});
+
+test("acceptance rejects competing percent headers and keeps exact quality columns", () => {
+  const input = "AQL%,AQL %,LTPD %,Received Qty\n0.8,1.4,7,180\n";
+  const ambiguous = runInput(input, "--received-qty");
+  assert.equal(ambiguous.status, 2, ambiguous.stdout);
+  assert.equal(ambiguous.stdout, "");
+  assert.match(ambiguous.stderr, /CSV line 1, column 2 \(aql\): Duplicate header\. Keep either this column or column 1/);
+
+  const exact = runInput("AQL%,AQL %,AQL,LTPD %,LTPD,Received Qty\n0.8,1.4,.008,9,.07,180\n", "--received-qty");
+  assert.equal(exact.status, 0, exact.stderr);
+  assert.equal(exact.stdout, `${csvHeader}\r\nmet,,,2,180,48,1,1,0,13,0.09308573529733202\r\n`);
+  assert.match(exact.stderr, /AQL="AQL", LTPD="LTPD"/);
+});
+
+test("acceptance asks for a percentage when a percent quality cell is blank", () => {
+  const byHeader = runInput('Item,Lot Number,Received Qty,AQL %,LTPD %\r\n\r\nFerrule,F-0180,180," ",7\r\n', "--received-qty");
+  const byFlag = runInput("Item,Lot Number,Received Qty,AQL,LTPD\r\n\r\nFerrule,F-0180,180,0.8,\r\n", "--received-qty", "--percent");
+  for (const [result, location] of [
+    [byHeader, /CSV line 3, column 4 \(aql\)/], [byFlag, /CSV line 3, column 5 \(ltpd\)/],
+  ]) {
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, location);
+    assert.match(result.stderr, /Enter a decimal percentage.*Use a decimal point/);
+  }
+});
+
+test("acceptance explains how to repair a decimal comma in a percent cell", () => {
+  const input = 'Item,Notes,Lot Number,Received Qty,AQL %,LTPD %\r\n'
+    + 'Ferrule,"export from Lyon\r\nwith comma decimals",F-0180,180,"0,8",7\r\n';
+  const { status, stdout, stderr } = runInput(input, "--received-qty");
+  assert.equal(status, 2);
+  assert.equal(stdout, "");
+  assert.match(stderr, /CSV line 3, column 5 \(aql\):.*Use a decimal point/);
+});
+
+test("acceptance gives percentage units when AQL is 100 percent", () => {
+  const byHeader = runInput("Item,Lot Number,Received Qty,AQL %,LTPD %\nFerrule,F-0180,180,100%,100\n", "--received-qty");
+  const byFlag = run("--percent", "--aql", "100", "--ltpd", "100");
+  for (const [result, location] of [[byHeader, /CSV line 2, column 4 \(aql\)/], [byFlag, /--aql/]]) {
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, location);
+    assert.match(result.stderr, /Enter an AQL below 100% and an LTPD greater than AQL/);
+  }
+});
+
 test("acceptance --csv uses opted-in received quantity and keeps receiving identifiers", () => {
   const input = 'PO Number,Item,Lot Number,Received Qty,AQL,LTPD,Supplier,Notes\n'
     + '0001042,SEAL-8,000031,31,0.01,0.05,"Parts, ""West""",ignore this\n';
@@ -289,6 +343,41 @@ test("acceptance --csv flags a quantity before planning without a lot size", (t)
   assert.equal(explicitSize.stderr, "");
   assert.match(explicitSize.stdout, /^met,,,2,200,146,5,/m);
   assert.match(explicitSize.stdout, /^met,,,3,,492,18,/m);
+});
+
+test("acceptance --csv rejects differently spelled headers for the same receiving metadata", () => {
+  const input = "PO Number,po_number,Item,Lot Number,Received Qty,AQL %,LTPD %\n"
+    + "000704,000740,Washer,000125,50,2,10\n";
+  const { status, stdout, stderr } = runInput(input, "--received-qty");
+  assert.equal(status, 2);
+  assert.equal(stdout, "");
+  assert.match(stderr, /CSV line 1, column 2: Duplicate header\. Keep either this column or column 1/);
+});
+
+test("acceptance --csv reports the chosen lot ID source with only lot identifier headers", () => {
+  const withExactHeader = runInput("Part,Lot Number,Lot ID,Lot Size,AQL,LTPD\n"
+    + "Retainer,00011,QA-00008,40,.025,.10\n");
+  assert.equal(withExactHeader.status, 0, withExactHeader.stderr);
+  assert.match(withExactHeader.stdout, /^met,Retainer,QA-00008,2,40,27,/m);
+  assert.match(withExactHeader.stderr, /lot ID="Lot ID"\.$/m);
+
+  const aliasOnly = runInput("Part,Lot Number,Lot Size,AQL,LTPD\nRetainer,00011,40,.025,.10\n");
+  assert.equal(aliasOnly.status, 0, aliasOnly.stderr);
+  assert.match(aliasOnly.stdout, /^met,Retainer,00011,2,40,27,/m);
+  assert.match(aliasOnly.stderr, /lot ID="Lot Number"\.$/m);
+});
+
+test("handoff prefers the explicit lot ID to Lot Number from an ERP export", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "countpower-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "receipts.csv");
+  const destination = join(dir, "inspection.csv");
+  writeFileSync(source, "Part,Lot Number,Lot ID,Lot Size,AQL,LTPD\n"
+    + "Retainer,00011,QA-00008,40,.025,.10\n");
+
+  const { status, stderr } = run("--input", source, "--handoff", destination);
+  assert.equal(status, 0, stderr);
+  assert.match(readFileSync(destination, "utf8"), /^QA-00008,Retainer,40,/m);
 });
 
 test("acceptance --csv preserves leading zeros from a Lot Number header", () => {
@@ -459,4 +548,37 @@ test("acceptance --csv risks agree with hand-counted finite-lot samples", () => 
   // triple has no defects and 5 * 3 have exactly one, so 16 are accepted.
   assert.ok(Math.abs(Number(fields[8]) - 6 / 56) < 1e-14, row);
   assert.ok(Math.abs(Number(fields[10]) - 16 / 56) < 1e-14, row);
+});
+
+test("acceptance identifies a missing received quantity header with --received-qty", () => {
+  const input = "PO,Item,Lot Number,Received Qty (EA),AQL %,LTPD %\r\n"
+    + "PO-8871,VALVE-40,000042,42,2.5,10\r\n";
+  const { status, stdout, stderr } = runInput(input, "--received-qty");
+  assert.equal(status, 2);
+  assert.equal(stdout, "");
+  assert.match(stderr, /CSV line 1, column 4: If "Received Qty \(EA\)" contains the total pieces, rename it to "Received Qty" or "Lot Size"/);
+});
+
+test("acceptance names the selected received quantity column when its cell is empty", () => {
+  const input = "Item,Lot Number,Received Qty,Qty,AQL %,LTPD %\r\n"
+    + "VALVE-40,000042,,42,2.5,10\r\n";
+  const { status, stdout, stderr } = runInput(input, "--received-qty");
+  assert.equal(status, 2);
+  assert.equal(stdout, "");
+  assert.match(stderr, /CSV line 2, column 4: "Qty" has a value.*Enter the lot size in pieces in "Received Qty" \(column 3\)/);
+});
+
+test("acceptance sign-off rejects competing quantity aliases with --received-qty", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "countpower-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "receiving.csv");
+  const destination = join(dir, "signoff.csv");
+  writeFileSync(source, "Item,Lot Number,Received Qty,Received Quantity [EA],AQL %,LTPD %\r\n"
+    + "VALVE-40,000042,42,84,2.5,10\r\n");
+
+  const { status, stdout, stderr } = run("--input", source, "--received-qty", "--signoff", destination);
+  assert.equal(status, 2);
+  assert.equal(stdout, "");
+  assert.match(stderr, /CSV line 1, column 4 \(lot_size\): Duplicate header\. Keep either this column or column 3 for "lot_size"/);
+  assert.throws(() => readFileSync(destination), { code: "ENOENT" });
 });

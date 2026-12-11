@@ -26,12 +26,14 @@ const handoffFields = [
 const groupedNumber = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
 const decimalNumber = /^\+?(?:\d+(?:\.\d+)?|\.\d+)$/;
 
-export function qualityFraction(value, percent, error) {
+export function qualityFraction(value, name, percent, error) {
   const text = value.trim();
   if (!percent && !text.endsWith("%")) return value;
 
   const match = /^(?:(\d+)(?:\.(\d*))?|\.(\d+))\s*%?$/.exec(text);
-  if (!match) throw error("Enter a decimal percentage from 0 to 100, such as 0.65 or 6.5%.");
+  if (!match) {
+    throw error("Enter a decimal percentage from 0 to 100. Use a decimal point, for example 0.65 or 6.5%.");
+  }
 
   // Shift the decimal point as text to preserve exact finite-lot rounding.
   const whole = (match[1] ?? "").replace(/^0+/, "").padStart(2, "0");
@@ -39,6 +41,9 @@ export function qualityFraction(value, percent, error) {
   const fraction = (whole.slice(-2) + (match[2] ?? match[3] ?? "")).replace(/0+$/, "");
   if (integer !== "0" && (integer !== "1" || fraction !== "")) {
     throw error("Enter a decimal percentage from 0 to 100.");
+  }
+  if (integer === "1" && name === "aql") {
+    throw error("Enter an AQL below 100% and an LTPD greater than AQL.");
   }
   if (fraction.length > 12) {
     throw error("Enter a percentage with at most 10 decimal places, excluding trailing zeros.");
@@ -162,20 +167,27 @@ export function parseAcceptanceCsv(text, source = "CSV", {
   const quantityColumns = [];
   const fallbackAliases = new Map();
   const inputHeaders = headerRecord.fields.map(({ value }) => value.trim());
-  const normalizedHeaders = inputHeaders.map((header) => header.toLowerCase().replace(/[^\S\r\n]+/g, "_"));
+  const normalizedHeaders = inputHeaders.map((header) => header.toLowerCase()
+    .replace(/[^\S\r\n]+/g, "_").replace(/^(aql|ltpd)%$/, "$1_%"));
+  const compareQuantityAliases = strictReceivingAliases && receivedQty && normalizedHeaders.includes("received_qty")
+    && !normalizedHeaders.some((header) => (handoffAliases.get(header) ?? headerAliases.get(header)) === "lot_size");
+  const explicitLotId = normalizedHeaders.includes("lot_id") || normalizedHeaders.includes("inspection_lot");
+  // In legacy reports, Lot Number still takes precedence over Receipt Line.
+  const lotNumberIsFallback = !handoff || (!strictReceivingAliases && explicitLotId);
   const headers = normalizedHeaders.map((normalized, index) => {
     const header = inputHeaders[index].toLowerCase();
     if (!handoff && quantityHeaders.has(normalized)) quantityColumns.push(index + 1);
+    if (!handoff && receivingMetadata.has(normalized)) return normalized;
     if (checkTimeRequired && normalized === "check_(s/pc)") return "check_seconds";
     if (dailyDockSummary && normalized === "setup_(min/lot)") return "setup_minutes";
     const erpAlias = receivedQty && normalized === "received_qty" ? "lot_size" : erpAliases.get(normalized);
-    if (erpAlias !== undefined || (!handoff && normalized === "lot_number")) {
+    if (erpAlias !== undefined || (lotNumberIsFallback && normalized === "lot_number")) {
       fallbackAliases.set(index, erpAlias ?? "lot_id");
       return header;
     }
     const alias = receivingAliases.get(normalized);
     if (alias !== undefined) {
-      if (strictReceivingAliases) return alias;
+      if (strictReceivingAliases && !(compareQuantityAliases && alias === "lot_size")) return alias;
       if (handoff) fallbackAliases.set(index, alias);
     }
     return (handoff ? handoffAliases.get(normalized) : undefined) ?? headerAliases.get(normalized) ?? header;
@@ -207,6 +219,18 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     const label = missing.length === 1 && requiredHeaders.includes(header) ? header : undefined;
     throw csvError(headerRecord.endLine, headers.length + 1, message, label);
   }
+  if (receivedQty && !headerColumns.has("lot_size")) {
+    const quantityCandidates = normalizedHeaders.flatMap((header, index) => {
+      const hasUnit = /^(?:received_(?:qty|quantity)|lot_size)_?(?:\(|\[)/.test(header);
+      return quantityHeaders.has(header) || hasUnit ? [index] : [];
+    });
+    const index = quantityCandidates.length === 1 ? quantityCandidates[0] : headers.length;
+    const correction = index < headers.length
+      ? `If ${JSON.stringify(inputHeaders[index])} contains the total pieces, rename it to`
+      : "Rename the column containing the total pieces to";
+    throw csvError(headerRecord.fields[index]?.line ?? headerRecord.endLine, index + 1,
+      `${correction} "Received Qty" or "Lot Size". Omit --received-qty for independent trials.`);
+  }
 
   const columns = {};
   for (const [header, name] of Object.entries(planFields)) {
@@ -215,7 +239,8 @@ export function parseAcceptanceCsv(text, source = "CSV", {
   const partColumn = headerColumns.get("part");
   const lotIdColumn = headerColumns.get("lot_id");
   const percentFields = new Set(requiredHeaders.filter((name) => normalizedHeaders[columns[name] - 1] === `${name}_%`));
-  const reportColumns = percent || receivedQty || percentFields.size > 0 || normalizedHeaders[partColumn - 1] === "item";
+  const reportColumns = percent || receivedQty || percentFields.size > 0 || normalizedHeaders[partColumn - 1] === "item"
+    || (lotNumberIsFallback && normalizedHeaders.includes("lot_number"));
   const inputColumns = Object.fromEntries([
     ["AQL", columns.aql], ["LTPD", columns.ltpd], ["alpha", columns.alpha], ["beta", columns.beta],
     ["lot size", columns.populationSize], ["part", partColumn], ["lot ID", lotIdColumn],
@@ -248,9 +273,9 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     for (const [name, column] of Object.entries(columns)) {
       const cell = fields[column - 1];
       let value = cell.value.trim();
-      if (value && requiredHeaders.includes(name)) {
+      if (requiredHeaders.includes(name)) {
         usesPercentSuffix ||= value.endsWith("%");
-        value = qualityFraction(value, percent || percentFields.has(name), (message) =>
+        value = qualityFraction(value, name, percent || percentFields.has(name), (message) =>
           csvError(cell.line, column, message, headers[column - 1]));
       }
       if (value.includes(",")) {
@@ -272,11 +297,11 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     if (settings.populationSize === undefined) {
       const column = quantityColumns.find((number) => fields[number - 1].value.trim() !== "");
       if (column !== undefined) {
-        const quantity = JSON.stringify(headerRecord.fields[column - 1].value.trim());
+        const quantity = JSON.stringify(inputHeaders[column - 1]);
         const correction = columns.populationSize === undefined
           ? 'If it gives the lot size in pieces, rename the column to "Lot Size".'
             + (normalizedHeaders[column - 1] === "received_qty" ? " You can also use --received-qty." : "")
-          : `Enter the lot size in pieces in "Lot Size" (column ${columns.populationSize}).`;
+          : `Enter the lot size in pieces in ${JSON.stringify(inputHeaders[columns.populationSize - 1])} (column ${columns.populationSize}).`;
         throw csvError(fields[column - 1].line, column, `${quantity} has a value but the lot size is missing. `
           + `${correction} Clear the quantity cell to plan for independent trials.`);
       }

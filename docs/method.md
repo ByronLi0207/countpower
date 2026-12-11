@@ -330,13 +330,14 @@ and surrounding spaces do not matter.
 | Lot ID | `Lot ID`, `lot_id`, `Lot Number` | Optional | `FB-261210-07` |
 
 In `AQL` and `LTPD`, enter decimal fractions or add a percent sign to each
-percentage. With `--percent` or a percent header (`AQL %` or `LTPD %`), a bare
-number such as `0.65` means 0.65%. Risk limits use decimal fractions and a blank
-risk uses its default. Use a decimal point and quote any number with thousands
-separators, such as `"1,200"`.
+percentage. With `--percent` or a percent header (`AQL %` or `LTPD %`, with or
+without the space), a bare number such as `0.65` means 0.65%. Risk limits use
+decimal fractions and a blank risk uses its default. Use a decimal point and
+quote any number with thousands separators, such as `"1,200"`.
 
 Enter the shipment's total pieces in `Lot Size`. Add `--received-qty` when
-`Received Qty` gives that total. `Lot Size`, `AQL`, `LTPD`, `Part` and `Lot ID`
+`Received Qty` gives that total. For independent trials without a lot-size
+column, omit `--received-qty`. `Lot Size`, `AQL`, `LTPD`, `Part` and `Lot ID`
 take precedence over their export aliases. A value in `Quantity`, `Qty`,
 `Received Quantity`, `Received Qty (pcs)` or `Lot Size (pcs)` prompts for a
 lot size if one is missing. For independent trials, leave the lot size and

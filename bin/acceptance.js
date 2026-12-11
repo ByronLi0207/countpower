@@ -89,7 +89,8 @@ function readRecords(values, csvSource) {
     const { alpha, beta, size: populationSize } = values;
     const settings = { alpha, beta, populationSize };
     for (const field of requiredFields) {
-      settings[field] = qualityFraction(values[field], values.percent, (message) => new Error(`--${field}: ${message}`));
+      settings[field] = qualityFraction(values[field], field, values.percent,
+        (message) => new Error(`--${field}: ${message}`));
     }
     return [{ settings }];
   }
