@@ -594,22 +594,136 @@ Use a `.csv` path to load the summary in a spreadsheet.
 
 ### Send work orders by dock
 
-Give each lot a `Receiving Dock`, `Part` (or `Part Number` or `SKU`),
-`Spec Revision` and `Inspection Instruction`.
+Give each lot a `Receipt Date`, `Receiving Dock`, `Part` (or `Part Number`
+or `SKU`), `Spec Revision` and `Inspection Instruction`. Work orders use the
+same date formats as the staffing report. If you include the date column,
+give every lot a valid date. Omit the column for work orders grouped by dock.
 
 ```sh
 node bin/countpower.js acceptance --input examples/receiving-schedule.csv --max 150 --dock-work-orders dock-work-orders.md
 ```
 
-The Markdown file has one section per dock. The first ready row for Dock A
-is shown below. Held lots are listed under their docks for supervisor review.
+```text
+5 lots ready. 1 lot on hold. Sample 475 pcs from ready lots.
+Dock work orders written to "dock-work-orders.md".
+```
+
+The Markdown file sorts sections by date and dock. Send the section for
+each shift to the receiving team. It keeps the inspection lot, part and
+spec revision as entered. The file lists the input name, tool version,
+sample cap and units once at the top. In the example, sample and defect
+counts are in pieces and the cap is 150 pieces per lot.
+
+The first section is headed `2026-12-07 - Dock A` and starts with these rows.
 
 | Inspection Lot | Part | Spec Revision | Inspection Instruction | Random Sample | Accept At Most | Reject At Least |
 | --- | --- | --- | --- | --- | --- | --- |
 | GRN-DEMO-001 | BLT-M8 | Rev 4 | WI-104: Check M8 threads with a go/no-go gauge | 89 | 2 | 3 |
+| GRN-DEMO-002 | NUT-M6 | Rev 2 | WI-120: Check M6 threads with a go/no-go gauge | 80 | 2 | 3 |
+
+Under `2026-12-07 - Dock B`, the `Lots on hold` table gives the supervisor
+the lot to review.
+
+| Inspection Lot | Part | Spec Revision |
+| --- | --- | --- |
+| GRN-DEMO-003 | WSH-08 | Rev 3 |
 
 Each command writes its report and exits with status 1 when a lot is on hold.
 Choose a new output name each time.
+
+### Merge receiving and inspection exports
+
+Use [the receipt export](../examples/receiving-merge-receipts.csv) and
+[the spec export](../examples/receiving-merge-specs.csv) to practice. Both
+files are synthetic. Use one row per receipt and one spec per part and
+revision. The join matches both fields as written, including leading zeros.
+
+In Excel Power Query, create a blank query called `ReceivingMerge`. Paste
+this code into the Advanced Editor and set both paths to your local CSVs.
+Keep your export headers as shown in the examples. The query reads the
+cells as text to keep PO numbers and revisions such as `00084200` and `04`.
+[Power Query editor guide](https://learn.microsoft.com/en-us/power-query/share-query)
+
+```powerquery
+let
+    ReadCsv = (path as text) as table =>
+        let
+            Csv = Csv.Document(File.Contents(path), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+            Headers = Table.TransformColumnNames(Table.PromoteHeaders(Csv), each Text.Lower(Text.Trim(_), "en-US")),
+            Rows = Table.SelectRows(Headers, each List.AnyTrue(List.Transform(
+                Record.FieldValues(_), (cell) => cell <> null and Text.Trim(cell) <> "")))
+        in
+            Table.TransformColumnTypes(Rows, List.Transform(Table.ColumnNames(Rows), each {_, type text})),
+    Receipts = ReadCsv("C:\work\countpower\examples\receiving-merge-receipts.csv"),
+    Specs = Table.SelectRows(ReadCsv("C:\work\countpower\examples\receiving-merge-specs.csv"),
+        each not List.ContainsAny(List.Transform({[part number], [spec revision]}, Text.Trim), {null, ""})),
+    Keys = {"part number", "spec revision"},
+    Joined = Table.NestedJoin(Receipts, Keys, Specs, Keys, "Spec", JoinKind.LeftOuter)
+in
+    Table.AddColumn(Joined, "Spec Matches", each Table.RowCount([Spec]), Int64.Type)
+```
+
+Create another blank query called `AcceptanceInput`. Export its table.
+Rates such as `0.5%` become decimal text such as `0.005`. Use a decimal
+point and up to 12 decimal places for fractions or 10 for percentages.
+
+```powerquery
+let
+    SpecFields = {"aql", "ltpd", "check (s/pc)", "setup (min/lot)", "inspection instruction"},
+    Matched = Table.SelectRows(ReceivingMerge, each [Spec Matches] = 1),
+    Expanded = Table.ExpandTableColumn(Matched, "Spec", SpecFields),
+    Rate = (value as nullable text) as nullable text =>
+        let
+            Raw = Text.Trim(value),
+            IsPercent = Raw <> null and Text.EndsWith(Raw, "%"),
+            Digits = if IsPercent then Text.Trim(Text.Start(Raw, Text.Length(Raw) - 1)) else "",
+            Parts = Text.Split(Digits, ".")
+        in
+            if not IsPercent then Raw
+            else if Digits <> Text.Select(Digits, {"0".."9", "."}) or List.Count(Parts) > 2
+                or (List.Count(Parts) = 2 and Text.Length(Parts{1}) > 10)
+            then error "Enter a percentage like 0.5% with at most 10 decimal places."
+            else Number.ToText(Percentage.From(Raw, "en-US"), "0.############", "en-US")
+in
+    Table.TransformColumns(Table.RemoveColumns(Expanded, {"Spec Matches"}),
+        {{"aql", Rate, type text}, {"ltpd", Rate, type text}})
+```
+
+Create a third query called `SpecReview` and load it on its own sheet.
+Zero matches means the spec is missing. More than one means the spec table
+has duplicate keys. Send these receipt lines to quality for review before
+dispatch. In the sample, `BLT-M8` exists, but revision `06` is missing.
+
+```powerquery
+Table.SelectColumns(Table.SelectRows(ReceivingMerge, each [Spec Matches] <> 1),
+    {"receipt line", "part number", "spec revision", "Spec Matches"})
+```
+
+| Receipt Line | Part Number | Spec Revision | Spec Matches |
+| --- | --- | --- | --- |
+| JOIN-DEMO-004 | BLT-M8 | 06 | 0 |
+
+Load `AcceptanceInput` on a sheet and save a copy of that active sheet as
+`incoming-week.csv` with **CSV UTF-8 (Comma delimited)**. Check that the
+header uses commas. Keep the Excel workbook and replace the two source
+files at the same paths each week. Use **Refresh All**, check `SpecReview`,
+and export the fresh input. [Excel CSV export guide](https://support.microsoft.com/en-us/excel/get-started/import-or-export-text-txt-or-csv-files)
+
+Save the example export to the cloned repository root, then run this command
+from that directory.
+
+```sh
+node bin/countpower.js acceptance --input incoming-week.csv --max 150 --signoff joined-signoff.csv
+```
+
+```text
+2 lots ready. 1 lot on hold. Sample 169 pcs from ready lots.
+Sign-off CSV written to "joined-signoff.csv".
+```
+
+The sign-off keeps PO `00084200` and revision `04` on lot
+`JOIN-DEMO-001`. It calls for 89 pieces and accepts at most 2 defective
+pieces. `JOIN-DEMO-003` needs 215 pieces, so it is on hold.
 
 ## Use the calculator in a browser
 

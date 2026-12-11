@@ -152,10 +152,12 @@ const heldHeaders = ["Inspection Lot", "Part", "Spec Revision"];
 const readyHeaders = [...heldHeaders, "Inspection Instruction", "Random Sample", "Accept At Most", "Reject At Least"];
 
 function dockWorkOrders(path, reports, cap, source, conclusion) {
-  const docks = new Map();
+  const dated = reports[0].record.receiptDay !== undefined;
+  const groups = new Map();
   for (const { record, result: { plan } } of reports) {
-    if (!docks.has(record.dock)) docks.set(record.dock, { ready: [], held: [] });
-    const { ready, held } = docks.get(record.dock);
+    const heading = dated ? `${record.receiptDay} - ${record.dock}` : record.dock;
+    if (!groups.has(heading)) groups.set(heading, { ready: [], held: [] });
+    const { ready, held } = groups.get(heading);
     const [instruction, , , , revision] = record.handoff;
     const keys = [record.lotId, record.part, revision];
     if (plan === null) held.push(keys);
@@ -169,8 +171,11 @@ function dockWorkOrders(path, reports, cap, source, conclusion) {
     "Draw a random sample without replacement from each ready lot. Apply the decision counts to the defective pieces found.",
     "Send held lots to a quality supervisor.", "",
   ];
-  for (const [dock, { ready, held }] of docks) {
-    const title = dock.split("#").map(markdownText).join("&#35;");
+  const headings = [...groups.keys()];
+  if (dated) headings.sort();
+  for (const heading of headings) {
+    const { ready, held } = groups.get(heading);
+    const title = heading.split("#").map(markdownText).join("&#35;");
     lines.push(`## ${title}`, "");
     if (ready.length) {
       lines.push(markdownRow(readyHeaders), markdownRow(readyHeaders.map(() => "---")), ready.map(markdownRow).join("\n"), "");

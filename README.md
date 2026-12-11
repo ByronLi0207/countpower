@@ -39,7 +39,7 @@ Run the `npx` example above in an empty directory. Clone this repository and run
 | [Plan with real line-test data](docs/case-secom.md#run-the-prepared-design) | `node bin/countpower.js --input examples/secom-design.json` |
 
 The [usage guide](docs/method.md) has the full examples and their output.
-For receiving handoff, [write an incoming inspection sheet](docs/method.md#write-an-incoming-inspection-sheet), [plan work by receiving dock](docs/method.md#plan-work-by-receiving-dock) or [review a weekly plan for sign-off](docs/method.md#review-a-weekly-plan-for-sign-off). [Refresh sign-off and plan dock work](docs/method.md#refresh-sign-off-and-plan-dock-work).
+For receiving handoff, [write an incoming inspection sheet](docs/method.md#write-an-incoming-inspection-sheet), [plan work by receiving dock](docs/method.md#plan-work-by-receiving-dock) or [review a weekly plan for sign-off](docs/method.md#review-a-weekly-plan-for-sign-off). [Refresh sign-off and plan dock work](docs/method.md#refresh-sign-off-and-plan-dock-work). [Send work orders by day and dock](docs/method.md#send-work-orders-by-dock).
 
 ## Limits and assumptions
 

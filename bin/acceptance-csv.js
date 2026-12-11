@@ -246,13 +246,15 @@ export function parseAcceptanceCsv(text, source = "CSV", {
       record.checkSeconds = readTime(fields[checkColumn - 1], checkColumn, "Check (s/pc)",
         "Enter a nonnegative number of seconds per piece, such as 28 or 28.5.");
     }
-    if (dailyDockSummary) {
+    if (dailyDockSummary || (dockWorkOrders && dateColumn !== undefined)) {
       const date = fields[dateColumn - 1];
       record.receiptDay = receiptDay(date.value.trim());
       if (record.receiptDay === undefined) {
         throw csvError(date.line, dateColumn, "Enter a valid date as YYYY-MM-DD, YYYY/M/D, or M/D/YYYY. "
           + "Convert day-first exports to YYYY-MM-DD.", "Receipt Date");
       }
+    }
+    if (dailyDockSummary) {
       const setup = fields[setupColumn - 1];
       record.setupMinutes = setup?.value.trim() ? readTime(setup, setupColumn, "Setup (min/lot)",
         "Enter a nonnegative number of setup minutes per lot, such as 5 or 5.5.") : 0;

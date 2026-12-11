@@ -42,7 +42,8 @@ Use both flags with different paths to write both reports from one plan.
 Use --signoff for a CSV with the same columns in every run.
 Use --daily-dock-summary to group check hours, setup hours, and held lots by
 Receipt Date and Receiving Dock. Setup (min/lot) is optional.
-Use --dock-work-orders for a Markdown sheet with one section per Receiving Dock.
+Use --dock-work-orders for a Markdown sheet grouped by Receipt Date and
+Receiving Dock. Omit the Receipt Date column to group by dock alone.
 Include Part, Spec Revision, and Inspection Instruction for each lot.
 Exit status 1 means at least one plan was infeasible within the search limit.
 Exit status 2 means an input error.

@@ -28,8 +28,8 @@ function workOrders(t, input, output = sheet) {
 test("dock work orders group ready rows and flag held lots for supervisor review", (t) => {
   const input = [
     `\uFEFF ${headers.join(" , ").toUpperCase()} `,
-    '000008,8,.3,.6,.15,.30,"Dock A | 1 ##",000042,"Rev [D]","Check | use gauge\r\nRecord <label>"',
     'L-040,40,0,.95,,,Dock B,PL-4,Rev C,"WI-70, gauge"',
+    '000008,8,.3,.6,.15,.30,"Dock A | 1 ##",000042,"Rev [D]","Check | use gauge\r\nRecord <label>"',
     "",
     'L-800,800,.005,.02,,," Dock A | 1 ## ",BR-800,Rev E,WI-800',
     '001250,"1,250",0,.95,,,"Dock A | 1 ##",001001,Rev F,WI-55',
@@ -43,7 +43,7 @@ test("dock work orders group ready rows and flag held lots for supervisor review
     `Dock work orders written to ${JSON.stringify(sheet)}.`,
   ]);
 
-  const [intro, dockA, dockB, dockC] = readFileSync(path, "utf8").split(/^## /m);
+  const [intro, dockB, dockA, dockC] = readFileSync(path, "utf8").split(/^## /m);
   assert.match(intro, /^# Dock work orders\n\n3 lots ready\./);
   assert.match(intro, /Input "receipts\.csv"\. Tool version `\d+\.\d+\.\d+`/);
   assert.match(intro, /Sample cap of 3 pcs per lot\. Sample and defect counts are in pieces\./);
@@ -68,6 +68,60 @@ test("dock work orders group ready rows and flag held lots for supervisor review
   assert.match(dockC, /^Dock C\n\n### Lots on hold\n/);
   assert.match(dockC, /^\| L-801 \| BR-801 \| Rev E \|$/m);
   assert.doesNotMatch(dockC, /Random Sample|WI-801/);
+});
+
+test("dated work orders sort shifts and keep ready and held lots under the right dock", (t) => {
+  const input = [
+    `\uFEFF${headers.join(",")}, RECEIVING  DATE `,
+    "L-LATER,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,12/8/2026",
+    "L-OTHER,800,.005,.02,,,Dock B,BR-800,Rev E,WI-800,2026/12/7",
+    "000010,10,0,.5,,,Dock A,000042,04,WI-104,12-7-2026",
+    "L-HOLD-2,800,.005,.02,,,Dock A,BR-800,Rev E,WI-800,2026-12-07",
+    "",
+    '001250,"1,250",0,.95,,,Dock A,001001,05,WI-55, 12/7/2026 ',
+    "L-HOLD-1,800,.005,.02,,,Dock A,BR-801,Rev D,WI-801,2026/12/7",
+  ].join("\r\n");
+  const { status, stdout, stderr, path } = workOrders(t, input);
+  assert.equal(status, 1, stderr);
+  assert.equal(stderr, "");
+  assert.deepEqual(stdout.trimEnd().split(/\r?\n/), [
+    "3 lots ready. 3 lots on hold. Sample 5 pcs from ready lots.",
+    `Dock work orders written to ${JSON.stringify(sheet)}.`,
+  ]);
+
+  const sections = readFileSync(path, "utf8").split(/^## /m).slice(1);
+  assert.deepEqual(sections.map((section) => section.split("\n")[0]), [
+    "2026-12-07 - Dock A", "2026-12-07 - Dock B", "2026-12-08 - Dock A",
+  ]);
+  const [ready, held] = sections[0].split(/^### Lots on hold$/m);
+  // At LTPD, 5 of 10 pieces are good. Accepting only with zero defects gives
+  // risk 10/45 for two draws and 10/120 for three. Three is the first sample
+  // at or below the 0.10 limit, and the AQL lot has no defects to reject on.
+  assert.deepEqual(ready.match(/^\| \d.*$/gm), [
+    "| 000010 | 000042 | 04 | WI-104 | 3 | 0 | 1 |",
+    "| 001250 | 001001 | 05 | WI-55 | 1 | 0 | 1 |",
+  ]);
+  assert.deepEqual(held.match(/^\| L-.*$/gm), [
+    "| L-HOLD-2 | BR-800 | Rev E |",
+    "| L-HOLD-1 | BR-801 | Rev D |",
+  ]);
+  assert.match(sections[1], /^2026-12-07 - Dock B\n\n### Lots on hold\n/);
+  assert.deepEqual(sections[1].match(/^\| L-.*$/gm), ["| L-OTHER | BR-800 | Rev E |"]);
+  assert.doesNotMatch(sections[2], /Lots on hold/);
+  assert.deepEqual(sections[2].match(/^\| L-.*$/gm), ["| L-LATER | PL-4 | Rev C | WI-70 | 1 | 0 | 1 |"]);
+});
+
+test("dated work orders identify a missing or invalid date before writing", (t) => {
+  for (const date of [" ", "2026-02-29", "13/12/2026"]) {
+    const input = `${headers.join(",")},Receipt Date\n\nL-040,40,0,.95,,,Dock A,PL-4,Rev C,WI-70,${date}\n`;
+    const { status, stdout, stderr, path } = workOrders(t, input);
+    assert.equal(status, 2, stderr);
+    assert.equal(stdout, "");
+    assert.ok(stderr.includes(JSON.stringify(source)));
+    assert.match(stderr, /line 3, column 11 \(Receipt Date\).*Enter a valid date as YYYY-MM-DD/);
+    assert.match(stderr, /Convert day-first exports to YYYY-MM-DD/);
+    assert.equal(existsSync(path), false);
+  }
 });
 
 test("dock work orders reject incomplete floor information before writing", (t) => {

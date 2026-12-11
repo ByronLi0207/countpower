@@ -1,0 +1,4 @@
+Part Number,Spec Revision,AQL,LTPD,Check (s/pc),Setup (min/lot),Inspection Instruction
+BLT-M8,04,1%,5%,38,6,WI-104: Check M8 threads with a go/no-go gauge
+BLT-M8,05,0.01,6%,42.5,4.75,WI-105: Check M8 thread pitch
+WSH-08,03,0.5%,2%,49,7,"WI-137: Check flatness, then check bore diameter in mm"
