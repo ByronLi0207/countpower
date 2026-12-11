@@ -236,6 +236,32 @@ test("bad handoff input identifies the file, cell, and correction without writin
   }
 });
 
+test("receiving reports reject duplicate lot IDs before writing", async (t) => {
+  const input = [
+    `${header},Receiving Dock,Check (s/pc),Receipt Date,Part,Spec Revision,Inspection Instruction`,
+    `${smallLot},Dock A,30,2026-12-07,BR-08,Rev A,"Check with gauge\r\nRecord result"`,
+    "",
+    ` ${smallLot},Dock A,30,2026-12-07,BR-08,Rev A,WI-101`,
+  ].join("\r\n");
+  for (const [flag, extension] of [
+    ["--handoff", "csv"], ["--dock-summary", "csv"], ["--signoff", "csv"],
+    ["--daily-dock-summary", "csv"], ["--dock-work-orders", "md"],
+  ]) {
+    await t.test(flag, (t) => {
+      const { source, sheet } = files(t, input, extension);
+      const { error, status, stdout, stderr } = spawnSync(process.execPath, [
+        cli, "acceptance", "--input", source, flag, sheet, "--max", "3",
+      ], { encoding: "utf8" });
+      assert.ifError(error);
+      assert.equal(status, 2, stderr);
+      assert.equal(stdout, "");
+      assert.ok(stderr.includes(JSON.stringify(source)));
+      assert.match(stderr, /line 5, column 1 \(Inspection Lot\).*Duplicate lot ID "L-008".*line 2, column 1.*Keep one row per inspection lot/i);
+      assert.equal(existsSync(sheet), false);
+    });
+  }
+});
+
 test("writing a handoff to the source path leaves the original CSV intact", (t) => {
   const input = `${header}\n${smallLot}\n`;
   const { source } = files(t, input);

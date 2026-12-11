@@ -98,7 +98,7 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     }
     return number;
   }
-  const receivingReport = signoff || dailyDockSummary || dockWorkOrders;
+  const strictReceivingAliases = signoff || dailyDockSummary || dockWorkOrders;
   const checkTimeRequired = dockSummary || dailyDockSummary;
   const dockRequired = checkTimeRequired || dockWorkOrders;
   const requiredColumns = requiredHeaders.map((header) => [header, header]);
@@ -117,15 +117,27 @@ export function parseAcceptanceCsv(text, source = "CSV", {
   }
 
   const quantityColumns = [];
+  const fallbackAliases = new Map();
   const headers = headerRecord.fields.map(({ value }, index) => {
     const header = value.trim().toLowerCase();
     const normalized = header.replace(/[^\S\r\n]+/g, "_");
     if (!handoff && quantityHeaders.has(normalized)) quantityColumns.push(index + 1);
     if (checkTimeRequired && normalized === "check_(s/pc)") return "check_seconds";
     if (dailyDockSummary && normalized === "setup_(min/lot)") return "setup_minutes";
-    return (receivingReport ? receivingAliases.get(normalized) : undefined)
-      ?? (handoff ? handoffAliases.get(normalized) : undefined) ?? headerAliases.get(normalized) ?? header;
+    const alias = receivingAliases.get(normalized);
+    if (alias !== undefined) {
+      if (strictReceivingAliases) return alias;
+      if (handoff) fallbackAliases.set(index, alias);
+    }
+    return (handoff ? handoffAliases.get(normalized) : undefined) ?? headerAliases.get(normalized) ?? header;
   });
+  // Keep the lot columns already used by inspection sheets and dock summaries.
+  if (fallbackAliases.size > 0) {
+    const primaryHeaders = new Set(headers);
+    for (const [index, alias] of fallbackAliases) {
+      if (!primaryHeaders.has(alias)) headers[index] = alias;
+    }
+  }
   const headerColumns = new Map();
   for (const [index, header] of headers.entries()) {
     const { line } = headerRecord.fields[index];
@@ -159,6 +171,7 @@ export function parseAcceptanceCsv(text, source = "CSV", {
   const dateColumn = headerColumns.get("receipt_date");
   const setupColumn = headerColumns.get("setup_minutes");
   const records = [];
+  const lotIdLines = new Map();
   for (let row = readRecord(text, cursor, csvError, headers); row; row = readRecord(text, cursor, csvError, headers)) {
     const { line, endLine, fields } = row;
     if (fields.length < headers.length) {
@@ -205,12 +218,22 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     if (partColumn !== undefined) record.part = fields[partColumn - 1].value;
     if (lotIdColumn !== undefined) record.lotId = fields[lotIdColumn - 1].value;
     if (handoff) {
+      const lotId = record.lotId.trim();
       for (const [column, value, header, message] of [
-        [lotIdColumn, record.lotId.trim(), "Inspection Lot", "Enter the lot ID."],
+        [lotIdColumn, lotId, "Inspection Lot", "Enter the lot ID."],
         [columns.populationSize, settings.populationSize, "Received Qty (pcs)", "Enter the lot size in whole pieces."],
       ]) {
         if (!value) throw csvError(fields[column - 1].line, column, message, header);
       }
+      const lotIdLine = fields[lotIdColumn - 1].line;
+      const firstLine = lotIdLines.get(lotId);
+      if (firstLine !== undefined) {
+        const header = headerRecord.fields[lotIdColumn - 1].value.trim();
+        throw csvError(lotIdLine, lotIdColumn,
+          `Duplicate lot ID ${JSON.stringify(lotId)}. It first appears on line ${firstLine}, column ${lotIdColumn}. `
+          + "Keep one row per inspection lot by removing the duplicate row or correcting its lot ID.", header);
+      }
+      lotIdLines.set(lotId, lotIdLine);
       record.handoff = handoffColumns.map((column) => column === undefined ? "" : fields[column - 1].value);
     }
     if (dockRequired) {
@@ -227,7 +250,8 @@ export function parseAcceptanceCsv(text, source = "CSV", {
       const date = fields[dateColumn - 1];
       record.receiptDay = receiptDay(date.value.trim());
       if (record.receiptDay === undefined) {
-        throw csvError(date.line, dateColumn, "Enter a valid date as YYYY-MM-DD, YYYY/M/D, or M/D/YYYY.", "Receipt Date");
+        throw csvError(date.line, dateColumn, "Enter a valid date as YYYY-MM-DD, YYYY/M/D, or M/D/YYYY. "
+          + "Convert day-first exports to YYYY-MM-DD.", "Receipt Date");
       }
       const setup = fields[setupColumn - 1];
       record.setupMinutes = setup?.value.trim() ? readTime(setup, setupColumn, "Setup (min/lot)",

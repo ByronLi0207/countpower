@@ -425,11 +425,18 @@ A blank minimum for a held lot means no plan met both risk limits through 5,000 
 | L2611-001 | Rev 2 | Ready | 128 | 3 | 4 |  |  |
 | L2611-002 | Rev 3 | Hold |  |  |  | 296 | 116 |
 
-Give each row an `Inspection Lot`, `Received Qty (pcs)`, `AQL` and `LTPD`.
-`Lot ID` and `Lot Number` also identify the lot. `Lot Size` and `Lot Size (pcs)`
-also give the lot size. Rates and risk limits are
-decimal fractions, such as `0.05` for 5%. Use `Producer Risk` and `Consumer Risk`
-or the usual `alpha` and `beta` columns. Blank risks use the usual defaults.
+Use one row per lot with a unique lot ID in all receiving reports. The tool
+ignores spaces around the ID when checking for duplicates. Give each row an
+`Inspection Lot`, `Received Qty (pcs)`, `AQL` and `LTPD`. `Lot ID`, `Lot Number`,
+`Receipt Line` and `Receipt Line Number` also identify the lot. `Lot Size`,
+`Lot Size (pcs)`, `Received Quantity [EA]` and `Received Quantity (EA)` also
+give the lot size in pieces. If both forms are present, `--handoff` and
+`--dock-summary` use the existing lot ID and quantity columns ahead of the
+receiving export aliases.
+
+Rates and risk limits are decimal fractions, such as `0.05` for 5%. Use
+`Producer Risk` and `Consumer Risk` or the usual `alpha` and `beta` columns.
+Blank risks use the usual defaults.
 If the input includes `Inspection Instruction`, the sheet copies it as written
 next to `Inspection Lot`. A wholly blank instruction column is omitted. The CSV
 also carries `PO Number`, `Supplier Batch`, `Receiving Dock`, `Spec Revision`,
@@ -565,8 +572,10 @@ Archive last week's CSV first if the query reads a fixed path.
 ### Plan staffing by day and dock
 
 Give each lot a `Receipt Date`, `Receiving Dock` and `Check (s/pc)`.
-Use dates such as `2026-12-07`, `2026/12/7` or `12/7/2026`. Month-first
-dates also take hyphens. Put minutes per lot in `Setup (min/lot)` when
+Use dates such as `2026-12-07`, `2026/12/7` or `12/7/2026`. When the year
+comes last, the month comes first, so `7/12/2026` means July 12. Month-first
+dates also take hyphens. Convert day-first exports to `YYYY-MM-DD` before
+importing. Put minutes per lot in `Setup (min/lot)` when
 available. Missing setup time counts as zero. The report adds up check and
 setup time for ready lots and lists held lots separately.
 

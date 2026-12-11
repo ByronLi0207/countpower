@@ -239,6 +239,48 @@ test("acceptance --csv preserves leading zeros from a Lot Number header", () => 
   assert.match(stdout, /^met,Seal,000200,2,200,146,5,/m);
 });
 
+test("handoff and dock summary accept receiving export aliases", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "countpower-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "receipts.csv");
+  writeFileSync(source, "\uFEFFReceipt Line,Received Quantity [EA],Receiving Dock,Check (s/pc),AQL,LTPD,Alpha,Beta\r\n"
+    + "000008,8,Dock A,120,.3,.6,.15,.30\r\n");
+
+  for (const [flag, expectedRow] of [["handoff", /^000008,Dock A,8,/m], ["dock-summary", /^Dock A,3,0\.10,0$/m]]) {
+    await t.test(`--${flag}`, () => {
+      const destination = join(dir, `${flag}.csv`);
+      const { status, stdout, stderr } = run("--input", source, `--${flag}`, destination);
+      assert.equal(status, 0, stderr);
+      assert.match(stdout, /1 lot ready\. 0 lots on hold\. Sample 3 pcs from ready lots\./);
+      assert.match(readFileSync(destination, "utf8"), expectedRow);
+    });
+  }
+});
+
+test("legacy receiving reports prefer existing lot columns to export aliases", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "countpower-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  for (const [name, columns, values] of [
+    ["both existing columns", "Receipt Line,Inspection Lot,Received Quantity [EA],Received Qty (pcs)", "PO-01,000008,16,8"],
+    ["existing quantity column", "Receipt Line,Received Quantity [EA],Lot Size", "000008,16,8"],
+    ["existing lot ID column", "Lot Number,Receipt Line,Received Quantity [EA]", "000008,PO-01,8"],
+  ]) {
+    await t.test(name, () => {
+      const source = join(dir, `${name}.csv`);
+      const sheet = join(dir, `${name}-inspection.csv`);
+      const docks = join(dir, `${name}-docks.csv`);
+      writeFileSync(source, `${columns},Receiving Dock,Check (s/pc),AQL,LTPD,Alpha,Beta\n`
+        + `${values},Dock A,120,.3,.6,.15,.30\n`);
+
+      const { status, stderr } = run("--input", source, "--handoff", sheet, "--dock-summary", docks);
+      assert.equal(status, 0, stderr);
+      assert.match(readFileSync(sheet, "utf8"), /^000008,Dock A,8,/m);
+      assert.match(readFileSync(docks, "utf8"), /^Dock A,3,0\.10,0$/m);
+    });
+  }
+});
+
 test("acceptance --csv rejects conflicting lot ID headers", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "countpower-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -83,3 +83,17 @@ test("invalid daily dock inputs identify the file and cell and leave no report",
     assert.equal(existsSync(report), false);
   }
 });
+
+test("day-first receipt dates identify the cell and recommend year-first dates", (t) => {
+  const input = [
+    datedHeader,
+    "L-001,40,0,.95,,,Dock A,360,7/12/2026",
+    "L-002,40,0,.95,,,Dock A,360,13/1/2026",
+    "",
+  ].join("\n");
+  const { source, report, status, stderr } = runDaily(t, input);
+  assert.equal(status, 2, stderr);
+  assert.ok(stderr.includes(JSON.stringify(source)));
+  assert.match(stderr, /line 3, column 9 \(Receipt Date\).*Convert day-first exports to YYYY-MM-DD/);
+  assert.equal(existsSync(report), false);
+});
