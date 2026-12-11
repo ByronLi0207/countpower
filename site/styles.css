@@ -236,6 +236,7 @@ tbody th, tbody td { border-top: 1px solid #e2e2e2; }
   .metrics { gap: .5rem; }
   .metric-value { font-size: 1.35rem; }
   .metric-label, .metric-subtext { font-size: .78rem; }
+  .metric-label { min-height: 2.6em; }
 }
 @media (max-width: 350px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
