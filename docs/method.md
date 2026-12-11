@@ -11,7 +11,8 @@ numbers for lot sizes and counts.
 - [Inspection sheets](#write-an-incoming-inspection-sheet) and [Plan work by receiving dock](#plan-work-by-receiving-dock)
 - [Weekly sign-off, daily staffing and dock work orders](#refresh-sign-off-and-plan-dock-work)
 - [Local calculator](#run-the-calculator-locally) and [JavaScript](#use-from-javascript)
-- [SECOM case](case-secom.md) and [birth weight case](case-birthwt.md)
+- [SECOM case](case-secom.md) and [birth weight case](case-birthwt.md).
+  See also the [Central Park hot-day case](case-central-park.md).
 
 Let X be the count of successes in a fixed sample of n. A success can be a
 defective item or any other outcome you decide to count before sampling.
@@ -159,6 +160,8 @@ Power: 0.81591 (target 0.80). Attained significance level: 0.0412459 (limit 0.05
 Use --csv for results by sample size.
 ```
 
+Use `--input -` to read design JSON from standard input.
+
 Add `--csv` and redirect the output to save the full search.
 
 ```sh
@@ -224,7 +227,7 @@ The test is one-sided. Its direction follows from whether the rate or count to d
 | `--power` | target power | 0.80 |
 | `--max` | largest sample size to check | 500, or the lot size if smaller |
 | `--csv` | write all results by sample size to standard output | |
-| `--input` | open a saved design JSON file in place of entering a model and its flags | |
+| `--input` | read design JSON from a file or use `-` for standard input | |
 
 Tests check at most 500 draws. Finite lots can contain up to 1,000,000 items. Exit status 1 means no sample size met the target, including with `--csv`. The summary shows the best candidate within the search limit. Exit status 2 means an input error.
 

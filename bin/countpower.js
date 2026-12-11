@@ -9,7 +9,7 @@ import { runAcceptance } from "./acceptance.js";
 const usage = `Usage:
   countpower binomial --p0 0.20 --p1 0.40 [options]
   countpower lot --size 120 --k0 12 --k1 24 [options]
-  countpower --input <settings.json> [--csv]
+  countpower --input <settings.json|-> [--csv]
   countpower acceptance --help
 
 binomial   independent trials; p0 is the null rate, p1 the rate to detect
@@ -24,7 +24,7 @@ Options:
   --alpha <a>   significance level (default 0.05)
   --power <b>   target power (default 0.80)
   --max <n>     largest sample size to check (up to ${MAX_SAMPLE_SIZE}, or the lot size if smaller)
-  --input       read a saved design JSON instead of entering test parameters
+  --input       read design JSON from a file or use - for standard input
   --csv         print one row per sample size as CSV
   --help        show this message
 
@@ -42,10 +42,12 @@ function required(values, name) {
 }
 
 function readSavedSettings(path) {
+  const stdin = path === "-";
   let source;
   try {
-    source = readFileSync(path, "utf8");
+    source = readFileSync(stdin ? 0 : path, "utf8");
   } catch (error) {
+    if (stdin) return fail("Could not read standard input. Pipe in design JSON or pass a file to --input.");
     switch (error.code) {
       case "ENOENT":
         return fail("Settings file not found (ENOENT). Check the path.");
@@ -61,7 +63,8 @@ function readSavedSettings(path) {
   try {
     return parseDesignSettings(source);
   } catch (error) {
-    return fail(error instanceof SyntaxError ? "Invalid JSON in the settings file." : error.message);
+    const location = stdin ? "on standard input" : "in the settings file";
+    return fail(error instanceof SyntaxError ? `Invalid JSON ${location}.` : error.message);
   }
 }
 

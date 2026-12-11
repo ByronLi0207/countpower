@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -43,6 +44,17 @@ test("lot design prints the lower-tail rule and model inputs", () => {
     "Reject the null if the sample has 4 or fewer marked items.",
     "Hypergeometric model with lot size 60, null boundary k0 = 18, and planning alternative k1 = 8.",
   ]);
+});
+
+test("a design piped to standard input matches the same design file", () => {
+  const input = fileURLToPath(new URL("../examples/custom-design.json", import.meta.url));
+  const file = run("--input", input);
+  const piped = spawnSync(process.execPath, [cli, "--input", "-"], {
+    encoding: "utf8", input: readFileSync(input),
+  });
+  assert.equal(file.status, 0, file.stderr);
+  assert.equal(piped.status, 0, piped.stderr);
+  assert.equal(piped.stdout, file.stdout);
 });
 
 test("unreachable targets exit with status 1 in text and CSV modes", () => {
