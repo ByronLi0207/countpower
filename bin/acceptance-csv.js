@@ -173,7 +173,8 @@ export function parseAcceptanceCsv(text, source = "CSV", { handoff = false, dock
     }
     if (dockSummary) {
       const dock = fields[dockColumn - 1];
-      if (!dock.value.trim()) throw csvError(dock.line, dockColumn, "Enter the dock name.", "Receiving Dock");
+      const dockName = dock.value.trim();
+      if (!dockName) throw csvError(dock.line, dockColumn, "Enter the dock name.", "Receiving Dock");
       const cell = fields[checkColumn - 1];
       const text = cell.value.trim();
       if (text.includes(",") && !groupedNumber.test(text)) {
@@ -184,7 +185,7 @@ export function parseAcceptanceCsv(text, source = "CSV", { handoff = false, dock
       if (!decimalNumber.test(value) || seconds > Number.MAX_SAFE_INTEGER) {
         throw csvError(cell.line, checkColumn, "Enter a nonnegative number of seconds per piece, such as 28 or 28.5.", "Check (s/pc)");
       }
-      record.dock = dock.value;
+      record.dock = dockName;
       record.checkSeconds = seconds;
     }
     if (fieldLines) record.fieldLines = fieldLines;

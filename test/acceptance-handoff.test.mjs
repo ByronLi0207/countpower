@@ -213,6 +213,22 @@ test("dock CSV totals ready samples and direct hours while counting held lots by
   ].join("\r\n"));
 });
 
+test("dock summary groups names with leading and trailing whitespace", (t) => {
+  const paths = files(t, [
+    `\uFEFF${dockHeader}`,
+    "L1,480,0.01,0.05,,,Dock A,10",
+    "L2,480,0.01,0.05,,,Dock A ,10",
+    "L3,480,0.01,0.05,,, Dock A,10",
+  ].join("\r\n"));
+  const { status, stderr } = dockSummary(paths, "--max", "180");
+  assert.equal(status, 0, stderr);
+  assert.equal(readFileSync(paths.sheet, "utf8"), [
+    "\uFEFFReceiving Dock,Sample (pcs),Direct Check Time (hours),Lots on Hold",
+    "Dock A,294,0.82,0",
+    "",
+  ].join("\r\n"));
+});
+
 test("dock Markdown gives run details once above the four-column table", (t) => {
   const paths = files(t, `${dockHeader}\n${smallLot},Dock | A,12\n`, "md");
   const { status, stderr } = dockSummary(paths, "--max", "3");
