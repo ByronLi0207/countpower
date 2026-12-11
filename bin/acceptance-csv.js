@@ -5,6 +5,8 @@ const headerAliases = new Map([
   ["producer_risk", "alpha"], ["consumer_risk", "beta"],
 ]);
 const quantityHeaders = new Set(["quantity", "qty", "received_quantity", "received_qty", "received_qty_(pcs)", "lot_size_(pcs)"]);
+const erpAliases = new Map([["aql_%", "aql"], ["ltpd_%", "ltpd"], ["item", "part"]]);
+const receivingMetadata = new Set(["supplier", "po", "po_number"]);
 const handoffAliases = new Map([
   ["inspection_lot", "lot_id"], ["received_qty_(pcs)", "lot_size"], ["lot_size_(pcs)", "lot_size"],
   ["inspection_instruction", "inspection_instruction"],
@@ -23,6 +25,26 @@ const handoffFields = [
 ];
 const groupedNumber = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
 const decimalNumber = /^\+?(?:\d+(?:\.\d+)?|\.\d+)$/;
+
+export function qualityFraction(value, percent, error) {
+  const text = value.trim();
+  if (!percent && !text.endsWith("%")) return value;
+
+  const match = /^(?:(\d+)(?:\.(\d*))?|\.(\d+))\s*%?$/.exec(text);
+  if (!match) throw error("Enter a decimal percentage from 0 to 100, such as 0.65 or 6.5%.");
+
+  // Shift the decimal point as text to preserve exact finite-lot rounding.
+  const whole = (match[1] ?? "").replace(/^0+/, "").padStart(2, "0");
+  const integer = whole.slice(0, -2) || "0";
+  const fraction = (whole.slice(-2) + (match[2] ?? match[3] ?? "")).replace(/0+$/, "");
+  if (integer !== "0" && (integer !== "1" || fraction !== "")) {
+    throw error("Enter a decimal percentage from 0 to 100.");
+  }
+  if (fraction.length > 12) {
+    throw error("Enter a percentage with at most 10 decimal places, excluding trailing zeros.");
+  }
+  return fraction ? `${integer}.${fraction}` : integer;
+}
 
 const csvHeaders = [
   "status", "part", "lot_id", "input_line", "lot_size", "sample_size", "acceptance_number",
@@ -101,6 +123,7 @@ function workOrderReceiptDay(value, order, error) {
 
 export function parseAcceptanceCsv(text, source = "CSV", {
   handoff = false, dockSummary = false, signoff = false, dailyDockSummary = false, dockWorkOrders = false, dateOrder,
+  percent = false, receivedQty = false,
 } = {}) {
   function csvError(line, column, message, header) {
     const label = header && (handoff || header === "lot_id" || Object.hasOwn(planFields, header)) ? ` (${header})` : "";
@@ -138,12 +161,18 @@ export function parseAcceptanceCsv(text, source = "CSV", {
 
   const quantityColumns = [];
   const fallbackAliases = new Map();
-  const headers = headerRecord.fields.map(({ value }, index) => {
-    const header = value.trim().toLowerCase();
-    const normalized = header.replace(/[^\S\r\n]+/g, "_");
+  const inputHeaders = headerRecord.fields.map(({ value }) => value.trim());
+  const normalizedHeaders = inputHeaders.map((header) => header.toLowerCase().replace(/[^\S\r\n]+/g, "_"));
+  const headers = normalizedHeaders.map((normalized, index) => {
+    const header = inputHeaders[index].toLowerCase();
     if (!handoff && quantityHeaders.has(normalized)) quantityColumns.push(index + 1);
     if (checkTimeRequired && normalized === "check_(s/pc)") return "check_seconds";
     if (dailyDockSummary && normalized === "setup_(min/lot)") return "setup_minutes";
+    const erpAlias = receivedQty && normalized === "received_qty" ? "lot_size" : erpAliases.get(normalized);
+    if (erpAlias !== undefined || (!handoff && normalized === "lot_number")) {
+      fallbackAliases.set(index, erpAlias ?? "lot_id");
+      return header;
+    }
     const alias = receivingAliases.get(normalized);
     if (alias !== undefined) {
       if (strictReceivingAliases) return alias;
@@ -151,7 +180,7 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     }
     return (handoff ? handoffAliases.get(normalized) : undefined) ?? headerAliases.get(normalized) ?? header;
   });
-  // Keep the lot columns already used by inspection sheets and dock summaries.
+  // Use export aliases only when an established header is absent.
   if (fallbackAliases.size > 0) {
     const primaryHeaders = new Set(headers);
     for (const [index, alias] of fallbackAliases) {
@@ -185,6 +214,15 @@ export function parseAcceptanceCsv(text, source = "CSV", {
   }
   const partColumn = headerColumns.get("part");
   const lotIdColumn = headerColumns.get("lot_id");
+  const percentFields = new Set(requiredHeaders.filter((name) => normalizedHeaders[columns[name] - 1] === `${name}_%`));
+  const reportColumns = percent || receivedQty || percentFields.size > 0 || normalizedHeaders[partColumn - 1] === "item";
+  const inputColumns = Object.fromEntries([
+    ["AQL", columns.aql], ["LTPD", columns.ltpd], ["alpha", columns.alpha], ["beta", columns.beta],
+    ["lot size", columns.populationSize], ["part", partColumn], ["lot ID", lotIdColumn],
+  ].filter(([, column]) => column !== undefined).map(([name, column]) => [name, inputHeaders[column - 1]]));
+  const metadataColumns = handoff ? [] : normalizedHeaders
+    .map((header, index) => receivingMetadata.has(header) ? index : -1)
+    .filter((index) => index >= 0);
   const handoffColumns = handoffFields.map((field) => headerColumns.get(field));
   const dockColumn = headerColumns.get("receiving_dock");
   const checkColumn = headerColumns.get("check_seconds");
@@ -206,9 +244,15 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     }
     const settings = {};
     let fieldLines;
+    let usesPercentSuffix = false;
     for (const [name, column] of Object.entries(columns)) {
       const cell = fields[column - 1];
       let value = cell.value.trim();
+      if (value && requiredHeaders.includes(name)) {
+        usesPercentSuffix ||= value.endsWith("%");
+        value = qualityFraction(value, percent || percentFields.has(name), (message) =>
+          csvError(cell.line, column, message, headers[column - 1]));
+      }
       if (value.includes(",")) {
         if (!groupedNumber.test(value)) {
           throw csvError(cell.line, column, "Invalid thousands grouping. Use no grouping commas or group digits as in 1,250. Use a decimal point for fractions.", headers[column - 1]);
@@ -231,6 +275,7 @@ export function parseAcceptanceCsv(text, source = "CSV", {
         const quantity = JSON.stringify(headerRecord.fields[column - 1].value.trim());
         const correction = columns.populationSize === undefined
           ? 'If it gives the lot size in pieces, rename the column to "Lot Size".'
+            + (normalizedHeaders[column - 1] === "received_qty" ? " You can also use --received-qty." : "")
           : `Enter the lot size in pieces in "Lot Size" (column ${columns.populationSize}).`;
         throw csvError(fields[column - 1].line, column, `${quantity} has a value but the lot size is missing. `
           + `${correction} Clear the quantity cell to plan for independent trials.`);
@@ -239,6 +284,10 @@ export function parseAcceptanceCsv(text, source = "CSV", {
     const record = { line, columns, settings };
     if (partColumn !== undefined) record.part = fields[partColumn - 1].value;
     if (lotIdColumn !== undefined) record.lotId = fields[lotIdColumn - 1].value;
+    if (reportColumns || usesPercentSuffix) record.inputColumns = inputColumns;
+    if (metadataColumns.length > 0) {
+      record.receivingMetadata = Object.fromEntries(metadataColumns.map((index) => [inputHeaders[index], fields[index].value]));
+    }
     if (handoff) {
       const lotId = record.lotId.trim();
       for (const [column, value, header, message] of [
@@ -310,13 +359,15 @@ export function escapeCell(value) {
 }
 
 export function serializeAcceptanceCsv(reports) {
-  const rows = [csvHeaders.join(",")];
+  const metadataHeaders = Object.keys(reports[0]?.record.receivingMetadata ?? {});
+  const rows = [[...csvHeaders, ...metadataHeaders].map(escapeCell).join(",")];
   for (const { record, result } of reports) {
     const { populationSize, aqlDefectiveCount, ltpdDefectiveCount, plan } = result;
     const cells = [
       plan === null ? "infeasible" : "met", record.part, record.lotId, record.line ?? 1,
       populationSize, plan?.sampleSize, plan?.acceptanceNumber,
       aqlDefectiveCount, plan?.producerRisk, ltpdDefectiveCount, plan?.consumerRisk,
+      ...metadataHeaders.map((header) => record.receivingMetadata?.[header]),
     ];
     rows.push(cells.map(escapeCell).join(","));
   }

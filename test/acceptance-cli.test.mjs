@@ -109,15 +109,11 @@ test("acceptance flags default either risk independently", () => {
   assert.match(consumerOverride.stdout, /^AQL 0.01, LTPD 0.05, alpha 0.05, beta 0.15$/m);
 });
 
-test("acceptance explains how to enter a one-percent AQL", async (t) => {
-  for (const aql of ["1", "1%"]) {
-    await t.test(`--aql ${aql}`, () => {
-      const { status, stdout, stderr } = run("--aql", aql, "--ltpd", "0.05");
-      assert.equal(status, 2, stderr);
-      assert.equal(stdout, "");
-      assert.match(stderr, /--aql: .*0\.01 for 1%/);
-    });
-  }
+test("acceptance explains how to enter a one-percent AQL", () => {
+  const { status, stdout, stderr } = run("--aql", "1", "--ltpd", "0.05");
+  assert.equal(status, 2, stderr);
+  assert.equal(stdout, "");
+  assert.match(stderr, /--aql: .*0\.01 for 1%/);
 });
 
 test("acceptance CSV defaults omitted risk columns and blank risk cells", () => {
@@ -210,6 +206,64 @@ test("acceptance rejects malformed UTF-8 in files and standard input", (t) => {
 
 const csvHeader = "status,part,lot_id,input_line,lot_size,sample_size,acceptance_number,"
   + "aql_defective_count,producer_risk,ltpd_defective_count,consumer_risk";
+
+const runInput = (input, ...args) => spawnSync(
+  process.execPath, [cli, "acceptance", "--input", "-", "--csv", ...args], { encoding: "utf8", input },
+);
+
+test("acceptance reads percent quality levels and prefers exact quality headers", () => {
+  const smallLot = "met,,,2,31,21,0,0,0,2,0.0967741935483871";
+  const secondLot = "met,,,3,240,53,1,1,0,16,0.09427774043256792";
+  const fractions = run("--size", "31", "--aql", "0.01", "--ltpd", "0.05", "--alpha", "0.05", "--csv");
+  assert.equal(fractions.status, 0, fractions.stderr);
+  for (const [aql, ltpd, ...options] of [["1.0", "5.0", "--percent"], ["1%", "0.05"], ["1%", "5.0", "--percent"]]) {
+    const plan = run("--size", "31", "--aql", aql, "--ltpd", ltpd, "--alpha", "0.05", "--csv", ...options);
+    assert.equal(plan.status, 0, plan.stderr);
+    assert.equal(plan.stdout, fractions.stdout);
+  }
+
+  const exportRows = "1.0,5.0,31\n0.65,6.5%,240\n";
+  const percentHeaders = runInput(`AQL %,LTPD %,Lot Size\n${exportRows}`);
+  const percentFlag = runInput(`AQL,LTPD,Lot Size\n${exportRows}`, "--percent");
+  for (const plan of [percentHeaders, percentFlag]) {
+    assert.equal(plan.status, 0, plan.stderr);
+    assert.equal(plan.stdout, [csvHeader, smallLot, secondLot, ""].join("\r\n"));
+  }
+  assert.match(percentHeaders.stderr, /^Input columns used: AQL="AQL %", LTPD="LTPD %", lot size="Lot Size"\.$/m);
+
+  const exactHeaders = runInput("AQL %,AQL,LTPD %,LTPD,Lot Size\ninvalid,0.01,invalid,0.05,31\n");
+  assert.equal(exactHeaders.status, 0, exactHeaders.stderr);
+  assert.equal(exactHeaders.stdout, [csvHeader, smallLot, ""].join("\r\n"));
+
+  const boundary = runInput("AQL %,LTPD %,Lot Size\n2.9,6.5,1000\n");
+  assert.equal(boundary.status, 0, boundary.stderr);
+  const fields = boundary.stdout.split("\r\n")[1].split(",");
+  assert.equal(fields[7], "29");
+  assert.equal(fields[9], "65");
+});
+
+test("acceptance --csv uses opted-in received quantity and keeps receiving identifiers", () => {
+  const input = 'PO Number,Item,Lot Number,Received Qty,AQL,LTPD,Supplier,Notes\n'
+    + '0001042,SEAL-8,000031,31,0.01,0.05,"Parts, ""West""",ignore this\n';
+  const withoutFlag = runInput(input);
+  assert.equal(withoutFlag.status, 2);
+  assert.equal(withoutFlag.stdout, "");
+  assert.match(withoutFlag.stderr, /Received Qty/);
+
+  const plan = runInput(input, "--received-qty");
+  assert.equal(plan.status, 0, plan.stderr);
+  assert.equal(plan.stdout, `${csvHeader},PO Number,Supplier\r\n`
+    + 'met,SEAL-8,000031,2,31,21,0,0,0,2,0.0967741935483871,0001042,"Parts, ""West"""\r\n');
+  assert.match(plan.stderr,
+    /^Input columns used: AQL="AQL", LTPD="LTPD", lot size="Received Qty", part="Item", lot ID="Lot Number"\.$/m);
+
+  const exactHeaders = runInput("Item,Part,Lot Number,Lot ID,Received Qty,Lot Size,AQL,LTPD,PO\n"
+    + "Ignore this,Seal,999999,000031,invalid,31,0.01,0.05,0001042\n", "--received-qty");
+  assert.equal(exactHeaders.status, 0, exactHeaders.stderr);
+  assert.equal(exactHeaders.stdout, `${csvHeader},PO\r\n`
+    + "met,Seal,000031,2,31,21,0,0,0,2,0.0967741935483871,0001042\r\n");
+  assert.match(exactHeaders.stderr, /^Input columns used: AQL="AQL", LTPD="LTPD", lot size="Lot Size", part="Part", lot ID="Lot ID"\.$/m);
+});
 
 test("acceptance --csv flags a quantity before planning without a lot size", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "countpower-"));

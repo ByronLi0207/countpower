@@ -247,10 +247,12 @@ Use --csv for results by sample size.
 
 ## Set a rule for one lot
 
-Enter AQL and LTPD as decimal fractions. Producer and consumer risk limits default to 0.05 and 0.10.
+Enter AQL and LTPD as decimal fractions or use a percent sign on either value.
+Add `--percent` to read bare values as percentage points. Producer and consumer
+risk limits use decimal fractions and default to 0.05 and 0.10.
 
 ```sh
-node bin/countpower.js acceptance --size 31 --aql 0.01 --ltpd 0.05
+node bin/countpower.js acceptance --size 31 --percent --aql 1.0 --ltpd 5%
 ```
 
 For the same calculation with `npx`, run this command.
@@ -319,24 +321,27 @@ and surrounding spaces do not matter.
 
 | Field | Accepted headers | Required? | Example |
 | --- | --- | --- | --- |
-| AQL | `aql` | Yes | `0.01` |
-| LTPD | `ltpd` | Yes | `0.05` |
-| Total pieces in the lot | `Lot Size`, `lot_size` | For a shipment | `"1,200"` |
+| AQL | `aql`, `AQL %` | Yes | `0.01` or `1%` |
+| LTPD | `ltpd`, `LTPD %` | Yes | `0.05` or `5%` |
+| Total pieces in the lot | `Lot Size`, `lot_size`, `Received Qty` with `--received-qty` | For a shipment | `"1,200"` |
 | Producer risk limit | `Producer Risk`, `producer_risk`, `alpha` | Optional | `0.05` |
 | Consumer risk limit | `Consumer Risk`, `consumer_risk`, `beta` | Optional | `0.10` |
-| Part | `part` | Optional | `M8 flange bolt` |
+| Part | `part`, `Item` | Optional | `M8 flange bolt` |
 | Lot ID | `Lot ID`, `lot_id`, `Lot Number` | Optional | `FB-261210-07` |
 
-Enter AQL, LTPD and risks as decimal fractions, such as `0.01` for 1%.
-A blank risk uses its default. Use a decimal point and quote any number
-with thousands separators, such as `"1,200"`.
+In `AQL` and `LTPD`, enter decimal fractions or add a percent sign to each
+percentage. With `--percent` or a percent header (`AQL %` or `LTPD %`), a bare
+number such as `0.65` means 0.65%. Risk limits use decimal fractions and a blank
+risk uses its default. Use a decimal point and quote any number with thousands
+separators, such as `"1,200"`.
 
-Enter the shipment's total pieces in `Lot Size`. If `Quantity` gives that
-total, rename it to `Lot Size`. The tool asks for a lot size if a row has a
-value in `Quantity`, `Qty`, `Received Quantity`, `Received Qty`,
-`Received Qty (pcs)` or `Lot Size (pcs)` and no lot size. Leave the lot size
-and these quantity cells blank or omit them for independent trials. The tool
-ignores other extra columns.
+Enter the shipment's total pieces in `Lot Size`. Add `--received-qty` when
+`Received Qty` gives that total. `Lot Size`, `AQL`, `LTPD`, `Part` and `Lot ID`
+take precedence over their export aliases. A value in `Quantity`, `Qty`,
+`Received Quantity`, `Received Qty (pcs)` or `Lot Size (pcs)` prompts for a
+lot size if one is missing. For independent trials, leave the lot size and
+quantity cells blank or omit them. The tool names the source columns it uses
+when adapting an export.
 
 Run from the cloned repository root. [The example](../examples/receiving-lots.csv) uses two synthetic shipments.
 
@@ -383,8 +388,10 @@ met,M8 flange bolt,FB-261210-07,2,1200,128,3,12,0.030981159010953867,60,0.099499
 infeasible,EPDM seal,ES-261210-14,3,800,,,4,,16,
 ```
 
-The export keeps optional `part` and `lot_id` values. Match by a unique
-`lot_id`, such as `FB-261210-07`, when copying a plan back to the receiving sheet.
+The export keeps optional `part` and `lot_id` values and appends any `Supplier`,
+`PO` or `PO Number` columns in input order. Other extra columns are ignored.
+Match by a unique `lot_id`, such as `FB-261210-07`, when copying a plan back to
+the receiving sheet.
 Without an ID, `input_line` tells you where the lot starts in the original CSV.
 It counts from the first line of the file, including blank lines and line breaks
 inside cells.
@@ -392,6 +399,24 @@ Risks are decimal fractions. The lot size and defect counts are blank for the bi
 The sample size, acceptance number and risks are blank when no plan meets both limits within the search.
 Exit status 1 means at least one plan fell short, as in this export. Exit status 2 means an input error.
 Add `--details` to print the inputs and acceptance probabilities to standard error while keeping standard output as CSV.
+
+Use the [ERP receiving example](../examples/receiving-erp.csv) to read percentage
+headers and keep the purchase order number. The source column message goes to
+standard error.
+
+```sh
+node bin/countpower.js acceptance --input examples/receiving-erp.csv --received-qty --csv
+```
+
+```text
+Input columns used: AQL="AQL %", LTPD="LTPD %", lot size="Received Qty", part="Item", lot ID="Lot Number".
+```
+
+```csv
+status,part,lot_id,input_line,lot_size,sample_size,acceptance_number,aql_defective_count,producer_risk,ltpd_defective_count,consumer_risk,PO Number
+met,SEAL-8,000031,2,31,21,0,0,0,2,0.0967741935483871,PO-1042
+met,GASKET-2,000240,3,240,53,1,1,0,16,0.09427774043256792,PO-1043
+```
 
 ## Write an incoming inspection sheet
 

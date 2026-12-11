@@ -5,31 +5,35 @@ import { parseArgs } from "node:util";
 import {
   DEFAULT_ACCEPTANCE_ALPHA, DEFAULT_ACCEPTANCE_BETA, MAX_ACCEPTANCE_SAMPLE_SIZE, planAcceptanceSampling,
 } from "../site/power.js";
-import { parseAcceptanceCsv, serializeAcceptanceCsv } from "./acceptance-csv.js";
+import { parseAcceptanceCsv, qualityFraction, serializeAcceptanceCsv } from "./acceptance-csv.js";
 import { writeAcceptanceReports } from "./acceptance-handoff.js";
 
 const usage = `Usage:
-  countpower acceptance --input <file.csv> [--max <n>] [--csv] [--details]
+  countpower acceptance --input <file.csv> [--percent] [--received-qty] [--max <n>] [--csv] [--details]
   countpower acceptance --input <file.csv> [--max <n>] --handoff <file.csv|file.md>
   countpower acceptance --input <file.csv> [--max <n>] --dock-summary <file.csv|file.md>
   countpower acceptance --input <file.csv> [--max <n>] --handoff <file.csv|file.md> --dock-summary <file.csv|file.md>
   countpower acceptance --input <file.csv> [--max <n>] --signoff <file.csv>
   countpower acceptance --input <file.csv> [--max <n>] --daily-dock-summary <file.csv|file.md>
   countpower acceptance --input <file.csv> [--max <n>] --dock-work-orders <file.md> [--date-order <month-first|day-first>]
-  countpower acceptance --aql <p> --ltpd <p> [--alpha <p>] [--beta <p>] [--size <N>] [--max <n>] [--csv] [--details]
+  countpower acceptance --aql <p> --ltpd <p> [--percent] [--alpha <p>] [--beta <p>] [--size <N>] [--max <n>] [--csv] [--details]
 
 CSV headers: required aql and ltpd, optional alpha, beta, and lot_size (Lot Size).
 Omitted risks or blank CSV risk cells use alpha ${DEFAULT_ACCEPTANCE_ALPHA} and beta ${DEFAULT_ACCEPTANCE_BETA}.
 Use --input - to read CSV from standard input. Quote CSV fields that contain commas.
 A blank lot_size or omitted --size uses the binomial model.
 If a CSV row gives a Quantity, use Lot Size for the number of pieces in the lot.
-Use decimal fractions for quality levels and risks, such as 0.01 for 1%.
+Use --received-qty to read Received Qty when Lot Size is absent.
+For AQL and LTPD, use fractions (0.01), a percent suffix (1%), or --percent
+for bare percentages (1). AQL % and LTPD % are fallback CSV percentage headers.
+Enter risk limits as decimal fractions, such as 0.05 for 5%.
 Finite lots use floor(N * AQL)
 and ceil(N * LTPD) as the numbers of defective items at the two risk limits.
 The maximum sample size defaults to ${MAX_ACCEPTANCE_SAMPLE_SIZE}. Use --max to set a lower limit.
 For a finite lot, the search also stops at the lot size.
 Use --csv for one result row per plan specification, with optional part and
 lot_id (Lot ID or Lot Number) values from the input CSV and the input line number.
+The CSV also keeps any Supplier, PO, and PO Number columns from the input.
 Use --details to show the inputs and acceptance probabilities (on standard
 error when combined with --csv).
 Use --handoff to write a new inspection sheet for finite lots and check held
@@ -78,11 +82,16 @@ function decodeCsv(bytes, source) {
 
 function readRecords(values, csvSource) {
   if (values.input === undefined) {
+    if (values["received-qty"]) throw new Error("Use --received-qty with --input.");
     for (const field of requiredFields) {
       if (values[field] === undefined) throw new Error(`--${field} is required.`);
     }
-    const { aql, ltpd, alpha, beta, size: populationSize } = values;
-    return [{ settings: { aql, ltpd, alpha, beta, populationSize } }];
+    const { alpha, beta, size: populationSize } = values;
+    const settings = { alpha, beta, populationSize };
+    for (const field of requiredFields) {
+      settings[field] = qualityFraction(values[field], values.percent, (message) => new Error(`--${field}: ${message}`));
+    }
+    return [{ settings }];
   }
   if ([...requiredFields, "alpha", "beta", "size"].some((field) => values[field] !== undefined)) {
     throw new Error("Use --input with a CSV file or enter the plan parameters as flags.");
@@ -102,6 +111,7 @@ function readRecords(values, csvSource) {
   return parseAcceptanceCsv(decodeCsv(bytes, csvSource), csvSource, {
     handoff: values.handoff !== undefined || dockSummary || signoff || dailyDockSummary || dockWorkOrders,
     dockSummary, signoff, dailyDockSummary, dockWorkOrders, dateOrder: values["date-order"],
+    percent: values.percent, receivedQty: values["received-qty"],
   });
 }
 
@@ -188,6 +198,7 @@ export function runAcceptance(args) {
       alpha: { type: "string" }, beta: { type: "string" },
       size: { type: "string" }, max: { type: "string" },
       input: { type: "string" }, csv: { type: "boolean" }, details: { type: "boolean" }, help: { type: "boolean" },
+      percent: { type: "boolean" }, "received-qty": { type: "boolean" },
       handoff: { type: "string" },
       "dock-summary": { type: "string" },
       signoff: { type: "string" },
@@ -253,6 +264,13 @@ export function runAcceptance(args) {
       }
       return { record: resolved, ...plans };
     });
+    const inputColumns = reports.find(({ record }) => record.inputColumns)?.record.inputColumns;
+    if (inputColumns) {
+      const sources = Object.entries(inputColumns).map(([name, header]) => `${name}=${JSON.stringify(header)}`);
+      const note = `Input columns used: ${sources.join(", ")}.`;
+      if (values.csv || usedPaths.size > 0) console.error(note);
+      else console.log(note);
+    }
     if (usedPaths.size > 0) {
       return writeAcceptanceReports(destinations, reports, Number(values.max ?? MAX_ACCEPTANCE_SAMPLE_SIZE), values.input);
     }
