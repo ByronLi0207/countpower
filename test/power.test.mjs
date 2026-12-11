@@ -252,17 +252,6 @@ const validHypergeometric = {
   populationSize: 20,
 };
 
-test('identifies the offending field when the supplied design is invalid', () => {
-  const invalidFields = [
-    ['alternativeValue', { alternativeValue: '0.10' }],
-    ['alpha', { alpha: '1' }],
-    ['maxSampleSize', { maxSampleSize: '501' }],
-  ];
-  for (const [field, changes] of invalidFields) {
-    assert.throws(() => analyzeDesign({ ...validBinomial, ...changes }), { name: 'RangeError', field });
-  }
-});
-
 const invalidCases = [
   ['unknown model', validBinomial, { model: 'poisson' }],
   ['unknown direction', validBinomial, { direction: 'two-sided' }],
@@ -272,14 +261,15 @@ const invalidCases = [
   ['non-finite probability', validBinomial, { nullValue: NaN }],
   ['more than 12 decimal places', validBinomial, { nullValue: '0.2000000000001' }],
   ['equal null and alternative', validBinomial, { alternativeValue: 0.2 }],
-  ['alternative on the wrong side', validBinomial, { direction: 'less' }],
+  ['alternative below null for a greater test', validBinomial, { alternativeValue: '0.10' }],
+  ['alternative above null for a less test', validBinomial, { direction: 'less' }, 'alternativeValue'],
   ['zero alpha', validBinomial, { alpha: 0 }],
-  ['unit alpha', validBinomial, { alpha: 1 }],
+  ['unit alpha', validBinomial, { alpha: '1' }],
   ['zero target power', validBinomial, { targetPower: 0 }],
   ['target power above one', validBinomial, { targetPower: 1.01 }],
   ['zero search bound', validBinomial, { maxSampleSize: 0 }],
   ['fractional search bound', validBinomial, { maxSampleSize: 1.5 }],
-  ['search bound above 500', validBinomial, { maxSampleSize: 501 }],
+  ['search bound above 500', validBinomial, { maxSampleSize: '501' }],
   ['sample larger than population', validHypergeometric, { maxSampleSize: 21 }],
   ['fractional population size', validHypergeometric, { populationSize: 20.5 }],
   ['population above one million', validHypergeometric, { populationSize: 1_000_001 }],
@@ -288,9 +278,9 @@ const invalidCases = [
   ['negative marked count', validHypergeometric, { nullValue: -1 }],
 ];
 
-for (const [name, validInputs, changes] of invalidCases) {
+for (const [name, validInputs, changes, field = Object.keys(changes)[0]] of invalidCases) {
   test(`rejects ${name}`, () => {
-    assert.throws(() => analyzeDesign({ ...validInputs, ...changes }));
+    assert.throws(() => analyzeDesign({ ...validInputs, ...changes }), { name: 'RangeError', field });
   });
 }
 

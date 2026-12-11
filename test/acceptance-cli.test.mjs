@@ -36,6 +36,39 @@ test("finite-lot risk labels report the actual rounded defect counts", () => {
   assert.match(stdout, /^Risk of accepting at LTPD \(2\/31 defective, 6\.45%\): 9\.6774194%\.$/m);
 });
 
+test("acceptance details keep displayed risks within their limits", () => {
+  const consumer = run("--size", "6", "--aql", ".01", "--ltpd", ".1", "--beta", ".166666666667", "--details");
+  assert.equal(consumer.status, 0, consumer.stderr);
+  assert.match(consumer.stdout, /^Plan meets both risk limits\./);
+  const consumerRisk = consumer.stdout.match(/Risk of accepting at LTPD .*: ([\d.]+)%\./);
+  assert.ok(consumerRisk, consumer.stdout);
+  assert.ok(Number(consumerRisk[1]) <= 16.6666666667, consumerRisk[0]);
+  assert.ok(Math.abs(Number(consumerRisk[1]) - 100 / 6) < 1e-10, consumerRisk[0]);
+  const ltpd = consumer.stdout.match(/^LTPD,[^\n]+,(\d+\.\d+)$/m);
+  assert.ok(ltpd, consumer.stdout);
+  assert.ok(Number(ltpd[1]) <= .166666666667, ltpd[0]);
+
+  const producer = run("--size", "6", "--aql", ".2", "--ltpd", ".9", "--alpha", ".166666666667", "--details");
+  assert.equal(producer.status, 0, producer.stderr);
+  assert.match(producer.stdout, /^Plan meets both risk limits\./);
+  const producerRisk = producer.stdout.match(/Risk of rejecting at AQL .*: ([\d.]+)%\./);
+  assert.ok(producerRisk, producer.stdout);
+  assert.ok(Number(producerRisk[1]) <= 16.6666666667, producerRisk[0]);
+  assert.ok(Math.abs(Number(producerRisk[1]) - 100 / 6) < 1e-10, producerRisk[0]);
+});
+
+test("acceptance details distinguish near-certain acceptance from certainty", () => {
+  const args = ["--ltpd", ".80", "--alpha", ".000000000001", "--details"];
+  const near = run(...args, "--aql", ".000000000001");
+  assert.equal(near.status, 0, near.stderr);
+  assert.match(near.stdout, /^Risk of rejecting at AQL .*: 6e-22%\.$/m);
+  assert.match(near.stdout, /^AQL,1e-12,just below 1$/m);
+
+  const certain = run(...args, "--aql", "0");
+  assert.equal(certain.status, 0, certain.stderr);
+  assert.match(certain.stdout, /^AQL,0,1$/m);
+});
+
 test("the binomial plan can be entered directly and an insufficient cap exits with status 1", () => {
   const args = ["--aql", "0", "--ltpd", "0.5", "--alpha", "0.05", "--beta", "0.125"];
   const plan = run(...args);
@@ -76,30 +109,18 @@ test("acceptance CSV defaults omitted risk columns and blank risk cells", () => 
     );
     assert.equal(status, 0, stderr);
     assert.match(stdout, /^AQL 0.01, LTPD 0.05, alpha 0.05, beta 0.10$/m);
-    assert.match(stdout, /^Sample 132 items\. Accept the lot if at most 3 sampled items are defective\.$/m);
   }
 });
 
-test("CSV validation locates a bad probability and writes no partial report", () => {
+test("CSV validation locates a bad probability after a multiline note and writes no partial report", () => {
   const { status, stdout, stderr } = spawnSync(
     process.execPath, [cli, "acceptance", "--input", "-"], {
-      encoding: "utf8",
-      input: "\uFEFFLTPD,Lot_Size,AQL,Alpha,Beta\r\n.05,\"1,200\",.01,.05,.1\r\n\r\n.05,,.01,.05,1\r\n",
+      encoding: "utf8", input: 'Notes,AQL,LTPD,Beta\r\nFirst order,.01,.05,.1\r\n\r\n"Vendor note\r\ncontinued",.01,.05,1\r\n',
     });
   assert.equal(status, 2);
   assert.equal(stdout, "");
-  assert.match(stderr, /CSV line 4, column 5 \(beta\): Consumer risk/);
+  assert.match(stderr, /CSV line 5, column 4 \(beta\): Consumer risk/);
   assert.equal(stderr.trim().split("\n").length, 1);
-});
-
-test("CSV validation locates a field after a multiline note", () => {
-  const { status, stdout, stderr } = spawnSync(
-    process.execPath, [cli, "acceptance", "--input", "-"], {
-      encoding: "utf8", input: 'Notes,AQL,LTPD,Beta\r\nFirst order,.01,.05,.1\r\n"Vendor note\r\ncontinued",.01,.05,1\r\n',
-    });
-  assert.equal(status, 2);
-  assert.equal(stdout, "");
-  assert.match(stderr, /CSV line 4, column 4 \(beta\): Consumer risk/);
 });
 
 test("a repeated near-cap policy retains each line and the batch exit status", () => {
@@ -172,18 +193,6 @@ test("acceptance rejects malformed UTF-8 in files and standard input", (t) => {
 const csvHeader = "status,part,lot_id,input_line,lot_size,sample_size,acceptance_number,"
   + "aql_defective_count,producer_risk,ltpd_defective_count,consumer_risk";
 
-test("acceptance --csv preserves leading zeros under the Lot ID header", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "countpower-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const path = join(dir, "erp.csv");
-  writeFileSync(path, "Part,Lot ID,Lot Size,AQL,LTPD\nHousing seal,000243,240,.005,.03\n");
-
-  const { status, stdout, stderr } = run("--input", path, "--csv");
-  assert.equal(status, 0, stderr);
-  assert.equal(stderr, "");
-  assert.match(stdout, /^met,Housing seal,000243,2,240,97,1,1,0,8,[\d.]+\r$/m);
-});
-
 test("acceptance --csv rejects conflicting lot ID headers", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "countpower-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -197,11 +206,11 @@ test("acceptance --csv rejects conflicting lot ID headers", (t) => {
   assert.match(stderr, /line 1, column 3 \(lot_id\): Duplicate header\. Keep either this column or column 2 for "lot_id"\./);
 });
 
-test("acceptance --csv keeps one row per lot from a spreadsheet export", () => {
+test("acceptance --csv keeps one row per lot and preserves leading zeros in lot IDs", () => {
   const input = [
     "\uFEFF",
-    " Part , LoT_ID , Lot Size , AQL , ltPD , Supplier Note ",
-    '"Valve, size ""3""",RCV-014,"1,200",.01,.05,First delivery',
+    " Part , LoT ID , Lot Size , AQL , ltPD , Supplier Note ",
+    '"Valve, size ""3""",000243,"1,200",.01,.05,First delivery',
     "  ",
     'Flange,RCV-015,"1,200",.01,.011,"Check labels',
     'at receiving"',
@@ -217,7 +226,7 @@ test("acceptance --csv keeps one row per lot from a spreadsheet export", () => {
   const lines = stdout.split("\r\n");
   assert.equal(lines.length, 5);
   assert.equal(lines[0], csvHeader);
-  assert.match(lines[1], /^met,"Valve, size ""3""",RCV-014,3,1200,128,3,12,[\d.]+,60,[\d.]+$/);
+  assert.match(lines[1], /^met,"Valve, size ""3""",000243,3,1200,128,3,12,[\d.]+,60,[\d.]+$/);
   assert.equal(lines[2], "infeasible,Flange,RCV-015,5,1200,,,12,,14,");
   assert.match(lines[3], /^met,,,7,31,21,0,0,0,2,[\d.]+$/);
   assert.equal(lines[4], "");

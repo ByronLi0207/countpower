@@ -162,24 +162,6 @@ test("writing a handoff to the source path leaves the original CSV intact", (t) 
   assert.equal(readFileSync(source, "utf8"), input);
 });
 
-test("handoff requires a batch input and its own CSV or Markdown output path", (t) => {
-  const paths = files(t, `${header}\n${smallLot}\n`);
-  const noInput = spawnSync(process.execPath, [cli, "acceptance", "--handoff", paths.sheet], { encoding: "utf8" });
-  const mixed = handoff(paths, "--csv");
-  const wrongExtension = handoff({ ...paths, sheet: `${paths.sheet}.txt` });
-  for (const [result, message] of [
-    [noInput, /Use --handoff with --input/],
-    [mixed, /instead of --csv or --details/],
-    [wrongExtension, /path ending in \.csv or \.md/],
-  ]) {
-    assert.equal(result.status, 2);
-    assert.equal(result.stdout, "");
-    assert.match(result.stderr, message);
-  }
-  assert.equal(existsSync(paths.sheet), false);
-  assert.equal(existsSync(`${paths.sheet}.txt`), false);
-});
-
 const dockHeader = `${header}, RECEIVING  DOCK , Check (S/PC) `;
 const dockInput = [
   `\uFEFF${dockHeader}`,
@@ -241,18 +223,26 @@ test("bad dock input identifies the file, cell, and correction without writing a
   }
 });
 
-test("dock summary requires a finite-lot input and a single report path", (t) => {
+test("report exports require a batch input and their own CSV or Markdown output path", (t) => {
   const paths = files(t, dockInput);
-  const noInput = spawnSync(process.execPath, [cli, "acceptance", "--dock-summary", paths.sheet], { encoding: "utf8" });
-  for (const [result, message] of [
-    [noInput, /Use --dock-summary with --input/],
-    [dockSummary(paths, "--handoff", paths.sheet), /Choose either --handoff or --dock-summary/],
-    [dockSummary(paths, "--csv"), /instead of --csv or --details/],
-    [dockSummary({ ...paths, sheet: `${paths.sheet}.txt` }), /path ending in \.csv or \.md/],
-  ]) {
-    assert.equal(result.status, 2);
-    assert.equal(result.stdout, "");
-    assert.match(result.stderr, message);
+  const invalidPath = `${paths.sheet}.txt`;
+  for (const [flag, exportReport] of [["--handoff", handoff], ["--dock-summary", dockSummary]]) {
+    const noInput = spawnSync(process.execPath, [cli, "acceptance", flag, paths.sheet], { encoding: "utf8" });
+    for (const [result, message] of [
+      [noInput, new RegExp(`Use ${flag} with --input`)],
+      [exportReport(paths, "--csv"), /instead of --csv or --details/],
+      [exportReport({ ...paths, sheet: invalidPath }), /path ending in \.csv or \.md/],
+    ]) {
+      assert.equal(result.status, 2);
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, message);
+    }
   }
+
+  const mixed = dockSummary(paths, "--handoff", paths.sheet);
+  assert.equal(mixed.status, 2);
+  assert.equal(mixed.stdout, "");
+  assert.match(mixed.stderr, /Choose either --handoff or --dock-summary/);
   assert.equal(existsSync(paths.sheet), false);
+  assert.equal(existsSync(invalidPath), false);
 });

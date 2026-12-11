@@ -129,7 +129,7 @@ hypergeometric,greater,120,12,24,0.05,0.80,120,47,8,>=,0.041919173501238825,0.81
 | `meets_target`, `attained_alpha_comparison` | Exact verdict and exact comparison with nominal alpha (`below` or `equal`). |
 | `first_meeting`, `selected_design` | In the full table, mark the first qualifying row and the result shown to the user. If the search falls short, the highest-power row has `selected_design=true` and `meets_target=false`. |
 | `attained_alpha_rounded_endpoint`, `power_rounded_endpoint` | In the full table, flag a probability strictly between 0 and 1 that displays as zero or one after conversion. |
-| `engine_version`, `csv_schema_version` | In the full table, report the declared engine and column-layout versions. Record the source commit separately. Engine version `0.2.2` is shared by multiple revisions, and tag `v0.2.2` predates the CLI. |
+| `engine_version`, `csv_schema_version` | In the full table, report the declared engine and column-layout versions. See [Run a fixed source revision](#run-a-fixed-source-revision) to reproduce an export. |
 
 The engine sums exact integer weights on a common denominator. For a
 binomial p = a/b, the denominator is b^n and the weight at k is
@@ -246,7 +246,7 @@ Use --csv for results by sample size.
 
 ## Set a rule for one lot
 
-Use `acceptance` when you need a rule for releasing a lot with limits on rejecting a good lot and accepting a bad lot. Enter the acceptable quality level (AQL) and the lot tolerance percent defective (LTPD) as decimal fractions. Producer and consumer risk limits default to 0.05 and 0.10.
+Enter AQL and LTPD as decimal fractions. Producer and consumer risk limits default to 0.05 and 0.10.
 
 ```sh
 node bin/countpower.js acceptance --size 31 --aql 0.01 --ltpd 0.05
@@ -265,8 +265,6 @@ Risk of rejecting at AQL (0/31 defective, 0%): 0%.
 Risk of accepting at LTPD (2/31 defective, 6.45%): 9.6774194%.
 Use --details for inputs and acceptance probabilities.
 ```
-
-The risk points for a finite lot round down at AQL and up at LTPD to whole numbers of defective items. Omit `--size` for independent trials. Use `--details` to see the inputs and the modeled acceptance probabilities.
 
 ## Set a rule for independent trials
 
@@ -329,8 +327,6 @@ Run from the cloned repository root. [The example](../examples/receiving-lots.cs
 ```sh
 node bin/countpower.js acceptance --input examples/receiving-lots.csv
 ```
-
-The [standard-input example](#read-lots-from-standard-input) shows the output.
 
 ### Read lots from standard input
 
@@ -485,7 +481,7 @@ one report and exits with status 1 if any lot is on hold.
 
 ## Use the calculator in a browser
 
-[Open the calculator](https://byronli0207.github.io/countpower/) to plan a test and plot power by sample size. Download the selected design as one CSV row or download the full search. A larger sample can have lower power when the cutoff changes.
+[Open the calculator](https://byronli0207.github.io/countpower/) to plan a test and plot power by sample size.
 
 ## Run the calculator locally
 
@@ -511,10 +507,10 @@ Any web server can serve the `site/` folder.
 
 ## Run a fixed source revision
 
-Add a commit after the repository name, as in `npx github:ByronLi0207/countpower#<commit>`. Record the Git commit alongside an export when you need to reproduce it later. The engine version column alone identifies several source revisions.
-
-In that syntax, replace the angle-bracketed placeholder with the revision you
-want to reproduce. To see the commit of a clone, run this in its root.
+Record the source commit alongside an export. Engine version `0.2.2` is shared by
+multiple revisions, and tag `v0.2.2` predates the CLI. Use
+`npx github:ByronLi0207/countpower#<commit>` with the recorded commit in place of
+`<commit>`. To find the commit of a clone, run this in its root.
 
 ```sh
 git rev-parse HEAD

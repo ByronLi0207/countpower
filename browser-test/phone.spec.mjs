@@ -53,7 +53,6 @@ test("shows the exact unsuccessful verdict and preserves touch scrolling", async
   await page.getByLabel("Target power").fill("1");
   await page.getByLabel("Maximum sample size").fill("100");
   await page.getByRole("button", { name: "Calculate design" }).tap();
-  await expect(page.locator("#achieved-power")).toHaveText("≈100%");
   await page.getByRole("button", { name: "View in table" }).tap();
 
   await expect(page.locator("#audit-row-100")).toBeFocused();

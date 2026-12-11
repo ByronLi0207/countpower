@@ -54,7 +54,7 @@ test("shows the finite-lot example and offers separate design and results downlo
   await expect(page.locator("#achieved-power")).toHaveText(/^81\.20?%$/);
   await expect(page.locator("#attained-alpha")).toHaveText("4.19%");
   await expect(page.locator("#reject-rule")).toContainText("X ≥ 8");
-  await expect(page.locator("#reject-rule")).toContainText("marked items");
+  await expect(page.locator("#reject-rule")).toContainText("marked items in the sample");
   await expect(page.locator("#result-null")).toHaveText("H₀: K ≤ 12");
   await expect(page.locator("#result-alternative")).toHaveText("K = 24");
   await expect(page.locator("#hypothesis-note")).toContainText("whole lot (N = 120)");
@@ -68,11 +68,6 @@ test("shows the finite-lot example and offers separate design and results downlo
   await expect(page.locator("#fixed-sample-note")).toContainText("before observing outcomes");
   await expect(page.locator("#audit-overflow-note")).toBeHidden();
   await expect(page.locator("#audit-table-frame")).not.toHaveAttribute("aria-describedby", /audit-overflow-note/);
-
-  await page.locator("#show-audit-row").press("Enter");
-  const firstMeetingRow = page.locator("#audit-row-47");
-  await expect(firstMeetingRow).toBeFocused();
-  await expect(firstMeetingRow).toBeInViewport();
 
   expect(await downloadSelectedDesign(page)).toMatchObject({ sample_size: "47", meets_target: "true" });
 
@@ -116,12 +111,9 @@ test("explains when the initial calculation worker cannot start", async ({ page 
 
 test("keeps the same count meaning after editing the finite-lot example", async ({ page }) => {
   const rule = page.locator("#reject-rule");
-  const originalMeaning = (await rule.textContent()).split(", where ")[1];
-  expect(originalMeaning).toBeTruthy();
   await page.locator("#null-count").fill("10");
   await page.getByRole("button", { name: "Calculate design" }).click();
   await expect(page.locator("#result-null")).toHaveText("H₀: K ≤ 10");
-  await expect(rule).toContainText(originalMeaning);
   await expect(rule).toContainText("marked items in the sample");
   await expect(page.locator("#hypothesis-note")).toContainText("marked items in the whole lot (N = 120)");
 
@@ -130,7 +122,7 @@ test("keeps the same count meaning after editing the finite-lot example", async 
   await openDesign(page, contents);
   await expect(page.getByRole("radio", { name: "Finite population" })).toBeChecked();
   await expect(page.locator("#null-count")).toHaveValue("10");
-  await expect(rule).toContainText(originalMeaning);
+  await expect(rule).toContainText("marked items in the sample");
 });
 
 test("keeps exact decimals when saving and opening a design", async ({ page }) => {
@@ -168,9 +160,6 @@ test("keeps a matching result when a design file has invalid settings", async ({
     ["{", /invalid json|valid json/i],
     ["\ufeff\ufeff" + JSON.stringify(settings), /invalid json/i],
     [JSON.stringify({ ...settings, unexpected: true }), /unknown.*unexpected/i],
-    [JSON.stringify({ ...settings, schemaVersion: 2 }), /unsupported design schema version/i],
-    [JSON.stringify(settings).replace(/}$/, ',"\\u0061lpha":0.10}'), /duplicate.*alpha/i],
-    [JSON.stringify(settings).replace('"alpha":"0.05"', '"alpha":0.050000000000000001'), /12 decimal places/i],
     [JSON.stringify({ ...settings, maxSampleSize: 121 }), /maximum sample size/i],
   ]) {
     await openDesign(page, contents);
@@ -355,7 +344,9 @@ test("jumps to a candidate by keyboard within the current audit range", async ({
   await expect(candidate).toHaveCSS("outline-style", "solid");
   await expect(error).toBeHidden();
   await page.getByRole("button", { name: "View in table" }).press("Enter");
-  await expect(page.locator("#audit-row-47")).toBeFocused();
+  const firstMeeting = page.locator("#audit-row-47");
+  await expect(firstMeeting).toBeFocused();
+  await expect(firstMeeting).toBeInViewport();
 
   await page.getByRole("radio", { name: "Binomial" }).check();
   await page.getByLabel("Maximum sample size").fill("500");

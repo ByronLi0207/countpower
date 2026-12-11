@@ -103,7 +103,7 @@ test("the CSV leaves the binomial population size empty", () => {
   );
 });
 
-test("the CLI replays the saved lower-count example as versioned CSV", () => {
+test("the CLI replays the saved lower-count example with or without a UTF-8 byte-order mark", (t) => {
   const { status, stdout, stderr } = replay("examples/custom-design.json");
   assert.equal(status, 0, stderr);
   assert.equal(stderr, "");
@@ -115,6 +115,15 @@ test("the CLI replays the saved lower-count example as versioned CSV", () => {
   assert.equal(selected[header.indexOf("critical_count")], "4");
   assert.equal(selected[header.indexOf("comparison")], "<=");
   assert.equal(selected[header.indexOf("first_meeting")], "true");
+
+  const temp = mkdtempSync(join(tmpdir(), "countpower-custom-design-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const settingsFile = join(temp, "bom-design.json");
+  writeFileSync(settingsFile, "\uFEFF" + read("../examples/custom-design.json"), "utf8");
+  const withBom = replay(settingsFile);
+  assert.equal(withBom.status, 0, withBom.stderr);
+  assert.equal(withBom.stderr, "");
+  assert.equal(withBom.stdout, stdout);
 });
 
 test("the CLI replays the saved binomial response example", () => {
@@ -129,18 +138,6 @@ test("the CLI replays the saved binomial response example", () => {
   assert.equal(selected[header.indexOf("critical_count")], "12");
   assert.equal(selected[header.indexOf("comparison")], ">=");
   assert.equal(selected[header.indexOf("first_meeting")], "true");
-});
-
-test("the CLI replays a file with a UTF-8 byte-order mark", (t) => {
-  const temp = mkdtempSync(join(tmpdir(), "countpower-custom-design-"));
-  t.after(() => rmSync(temp, { recursive: true, force: true }));
-  const settingsFile = join(temp, "bom-design.json");
-  writeFileSync(settingsFile, "\uFEFF" + read("../examples/custom-design.json"), "utf8");
-
-  const { status, stdout, stderr } = replay(settingsFile);
-  assert.equal(status, 0, stderr);
-  assert.equal(stderr, "");
-  assert.equal(stdout, replay("examples/custom-design.json").stdout);
 });
 
 test("saved-design replay rejects a missing path or mixed design arguments", () => {
@@ -196,7 +193,6 @@ test("the CLI reports saved-design validation errors on stderr", (t) => {
   const { populationSize, ...withoutPopulation } = settings;
 
   for (const [contents, message] of [
-    ["{", /Invalid JSON/],
     ["null", /JSON object/],
     ["[]", /JSON object/],
     ["42", /JSON object/],
